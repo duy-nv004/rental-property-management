@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Form, Input, Button, message, Modal } from 'antd';
-import { Mail, Lock, ArrowRight, Send } from 'lucide-react';
+import { Form, Input, Button, message, Modal, Alert } from 'antd';
+import { Mail, Lock, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import axiosInstance from '../utils/axios';
+import authService from '../services/authService';
 import AuthLayout from '../components/common/AuthLayout';
 
 const Login = () => {
   const [loading, setLoading] = useState(false);
-  const [tenantModalVisible, setTenantModalVisible] = useState(false);
-  const [telegramLink] = useState('');
   const navigate = useNavigate();
   const [appealModalVisible, setAppealModalVisible] = useState(false);
   const [appealLoading, setAppealLoading] = useState(false);
@@ -33,7 +31,7 @@ const Login = () => {
   const onAppealFinish = async (values) => {
     setAppealLoading(true);
     try {
-      const response = await axiosInstance.post('/auth/appeal', {
+      const response = await authService.appeal({
         email: values.email,
         title: values.title,
         message: values.message
@@ -52,8 +50,8 @@ const Login = () => {
   const onFinish = async (values) => {
     setLoading(true);
     try {
-      // Gọi API đăng nhập bằng axiosInstance
-      const response = await axiosInstance.post('/auth/login', {
+      // Gọi API đăng nhập bằng authService
+      const response = await authService.login({
         identity: values.identity,
         password: values.password,
       });
@@ -73,6 +71,7 @@ const Login = () => {
           plan: response.plan || 'free',
           planExpiresAt: response.planExpiresAt || null
         }));
+        window.dispatchEvent(new CustomEvent('auth:session-changed'));
 
         message.success(`Chào mừng trở lại, ${response.name || 'Người dùng'}!`);
 
@@ -150,32 +149,6 @@ const Login = () => {
         </div>
       </Form>
 
-      {/* Modal hướng dẫn người thuê kết nối Telegram */}
-      <Modal
-        title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Send size={20} color="#0088cc" /> Liên kết Telegram nhận hóa đơn</span>}
-        open={tenantModalVisible}
-        onCancel={() => setTenantModalVisible(false)}
-        footer={[
-          <Button key="close" onClick={() => setTenantModalVisible(false)}>Để sau</Button>,
-          <Button
-            key="connect"
-            type="primary"
-            onClick={() => {
-              window.open(telegramLink, '_blank', 'noopener');
-              setTenantModalVisible(false);
-            }}
-          >
-            Mở Telegram
-          </Button>
-        ]}
-        width={420}
-        centered
-      >
-        <p style={{ color: '#475569', lineHeight: 1.6 }}>
-          Để nhận thông báo hóa đơn tiền phòng hàng tháng kèm mã QR chuyển khoản qua Telegram, vui lòng kết nối với Bot Telegram của chúng tôi.
-        </p>
-      </Modal>
-
       {/* Modal gửi khiếu nại tài khoản bị khóa */}
       <Modal
         title="Khiếu nại tài khoản bị khóa"
@@ -241,7 +214,7 @@ const Login = () => {
             onFinish={async (values) => {
               setForgotLoading(true);
               try {
-                const res = await axiosInstance.post('/auth/forgot-password', { email: values.email });
+                const res = await authService.forgotPassword(values.email);
                 message.success(res.message || 'Mã OTP đã được gửi nếu email tồn tại trong hệ thống.');
                 setForgotEmail(values.email);
                 setForgotStep(2);
@@ -263,6 +236,13 @@ const Login = () => {
             >
               <Input placeholder="ban@example.com" autoComplete="email" />
             </Form.Item>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="Khách thuê chưa liên kết Email?"
+              description="Nếu tài khoản khách thuê của bạn chưa đăng ký Email, vui lòng liên hệ trực tiếp Chủ nhà để được đặt lại về mật khẩu mặc định."
+            />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button onClick={() => setForgotModalVisible(false)}>Hủy</Button>
               <Button type="primary" htmlType="submit" loading={forgotLoading}>Gửi mã OTP</Button>
@@ -277,7 +257,7 @@ const Login = () => {
             onFinish={async (values) => {
               setForgotLoading(true);
               try {
-                const res = await axiosInstance.post('/auth/reset-password', {
+                const res = await authService.resetPassword({
                   email: forgotEmail,
                   otp: values.otp,
                   newPassword: values.newPassword,

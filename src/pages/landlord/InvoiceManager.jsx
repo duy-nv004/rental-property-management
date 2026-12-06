@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Card, Table, Tag, Button, Space, Segmented, Modal, Form, Radio, InputNumber, Popconfirm, Drawer, Descriptions, message, Tooltip } from 'antd';
+import { Card, Table, Tag, Button, Space, Segmented, Modal, Form, Radio, Input, InputNumber, Alert, Popconfirm, Drawer, Descriptions, message, Tooltip } from 'antd';
 import { Eye, Check, RotateCcw, Trash2, FileSpreadsheet, Printer } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import invoiceService from '../../services/invoiceService';
 import PageHeader from '../../components/admin/PageHeader';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
 import { vndFormatter, vndParser } from '../../utils/formRules';
@@ -34,6 +34,8 @@ const InvoiceManager = () => {
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(null);
+  const [cancellingSepay, setCancellingSepay] = useState(null);
+  const [cancelForm] = Form.useForm();
   const [viewing, setViewing] = useState(null);
   const [qrPreview, setQrPreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -46,7 +48,7 @@ const InvoiceManager = () => {
       if (status) params.status = status;
       if (month !== 'all') params.month = month;
       if (year !== 'all') params.year = year;
-      setInvoices(await axiosInstance.get('/invoices', { params }));
+      setInvoices(await invoiceService.getInvoices(params));
     } catch (err) {
       if (!isSilent) message.error(err.response?.data?.message || 'Không thể tải danh sách hóa đơn.');
     } finally {
@@ -86,7 +88,7 @@ const InvoiceManager = () => {
   const updatePayment = async (inv, body) => {
     setSubmitting(true);
     try {
-      const res = await axiosInstance.post(`/invoices/${inv.id}/payment`, body);
+      const res = await invoiceService.updatePaymentStatus(inv.id, body);
       message.success(res.message);
       setPaying(null);
       fetchInvoices();
@@ -99,7 +101,7 @@ const InvoiceManager = () => {
 
   const handleDelete = async (inv) => {
     try {
-      const res = await axiosInstance.delete(`/invoices/${inv.id}`);
+      const res = await invoiceService.deleteInvoice(inv.id);
       message.success(res.message);
       fetchInvoices();
     } catch (err) {
@@ -173,16 +175,31 @@ const InvoiceManager = () => {
             </Tooltip>
           )}
           {r.isPaid && r.paymentMethod !== 'deposit' && (
-            <Popconfirm
-              title="Hủy xác nhận thanh toán của hóa đơn này?"
-              okText="Hủy xác nhận"
-              cancelText="Không"
-              onConfirm={() => updatePayment(r, { isPaid: false })}
-            >
-              <Tooltip title="Hủy xác nhận thu tiền">
-                <Button size="small" danger icon={<RotateCcw size={14} />} aria-label="Hủy xác nhận thanh toán" />
+            r.paymentMethod === 'sepay' ? (
+              <Tooltip title="Hủy xác nhận thu tiền SePay">
+                <Button
+                  size="small"
+                  danger
+                  icon={<RotateCcw size={14} />}
+                  aria-label="Hủy xác nhận thanh toán"
+                  onClick={() => {
+                    cancelForm.resetFields();
+                    setCancellingSepay(r);
+                  }}
+                />
               </Tooltip>
-            </Popconfirm>
+            ) : (
+              <Popconfirm
+                title="Hủy xác nhận thanh toán của hóa đơn này?"
+                okText="Hủy xác nhận"
+                cancelText="Không"
+                onConfirm={() => updatePayment(r, { isPaid: false })}
+              >
+                <Tooltip title="Hủy xác nhận thu tiền">
+                  <Button size="small" danger icon={<RotateCcw size={14} />} aria-label="Hủy xác nhận thanh toán" />
+                </Tooltip>
+              </Popconfirm>
+            )
           )}
           {!r.isPaid && Number(r.paidAmount || 0) === 0 && (
             <Popconfirm title="Xóa hóa đơn này để xuất lại?" okText="Xóa" cancelText="Không" onConfirm={() => handleDelete(r)}>
@@ -288,10 +305,21 @@ const InvoiceManager = () => {
         onCancel={() => setPaying(null)}
         onOk={() => payForm.validateFields().then((v) => {
           const total = Number(paying?.totalAmount || 0);
-          const isFull = Number(v.paidAmount) >= total;
-          return updatePayment(paying, { isPaid: isFull, allowPartial: !isFull, ...v });
+          const alreadyPaid = Number(paying?.paidAmount || 0);
+          const addAmount = Number(v.paidAmount || 0);
+          const newTotalPaid = alreadyPaid + addAmount;
+          const isFull = newTotalPaid >= total;
+          return updatePayment(paying, { isPaid: isFull, allowPartial: !isFull, ...v, paidAmount: newTotalPaid });
         })}
       >
+        {paying && Number(paying.paidAmount || 0) > 0 && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 14 }}
+            message={`Đã thu trước đó: ${formatVND(paying.paidAmount)} · Còn lại: ${formatVND(Math.max(0, Number(paying.totalAmount || 0) - Number(paying.paidAmount || 0)))}`}
+          />
+        )}
         <Form form={payForm} layout="vertical" requiredMark={false} initialValues={{ paymentMethod: 'cash' }}>
           <Form.Item name="paymentMethod" label="Cách thu" rules={[{ required: true, message: 'Vui lòng chọn cách thu!' }]}>
             <Radio.Group>
@@ -348,6 +376,9 @@ const InvoiceManager = () => {
                 {viewing.waterOld} → {viewing.waterNew} = {viewing.waterNew - viewing.waterOld} m³ × {formatVND(viewing.waterPrice)}</div>}
             </Descriptions.Item>
             <Descriptions.Item label="Dịch vụ">{formatVND(viewing.serviceTotal)}</Descriptions.Item>
+            {Number(viewing.repairFee || 0) > 0 && (
+              <Descriptions.Item label="Phí sửa chữa / sự cố">{formatVND(viewing.repairFee)}</Descriptions.Item>
+            )}
             <Descriptions.Item label="Tổng cộng"><b>{formatVND(viewing.totalAmount)}</b></Descriptions.Item>
             <Descriptions.Item label="Hạn đóng">{formatDate(viewing.dueDate)}</Descriptions.Item>
             <Descriptions.Item label="Trạng thái">{statusTag(viewing)}</Descriptions.Item>
@@ -359,6 +390,43 @@ const InvoiceManager = () => {
           </Descriptions>
         )}
       </Drawer>
+
+      <Modal
+        title={cancellingSepay ? `Hủy xác nhận thanh toán SePay - Hóa đơn #${cancellingSepay.id}` : ''}
+        open={!!cancellingSepay}
+        okText="Xác nhận hủy"
+        okButtonProps={{ danger: true }}
+        cancelText="Đóng"
+        confirmLoading={submitting}
+        width={460}
+        centered
+        destroyOnHidden
+        onCancel={() => setCancellingSepay(null)}
+        onOk={() => cancelForm.validateFields().then(async (v) => {
+          await updatePayment(cancellingSepay, { isPaid: false, cancelReason: v.cancelReason.trim() });
+          setCancellingSepay(null);
+        })}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message="Hóa đơn này đã được gạch nợ tự động qua SePay"
+          description="Vui lòng nhập rõ lý do hủy xác nhận (tối thiểu 5 ký tự). Hệ thống sẽ ghi nhận vào nhật ký kiểm soát."
+        />
+        <Form form={cancelForm} layout="vertical" requiredMark={false}>
+          <Form.Item
+            name="cancelReason"
+            label="Lý do hủy xác nhận"
+            rules={[
+              { required: true, message: 'Vui lòng nhập lý do hủy xác nhận!' },
+              { min: 5, message: 'Lý do phải có ít nhất 5 ký tự!' }
+            ]}
+          >
+            <Input.TextArea rows={3} placeholder="Ví dụ: Giao dịch nhầm hóa đơn, đã hoàn trả cho khách..." maxLength={300} showCount />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title={qrPreview ? `Mã VietQR - Hóa đơn #${qrPreview.id} (Phòng ${qrPreview.roomDetails?.roomNumber})` : ''}

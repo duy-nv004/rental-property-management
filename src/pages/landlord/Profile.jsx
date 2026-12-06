@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert } from 'antd';
 import { User, KeyRound, Save, Send, CheckCircle2, Smartphone } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
 
@@ -15,7 +15,7 @@ const LandlordProfile = () => {
 
   const fetchProfile = useCallback(async () => {
     try {
-      const response = await axiosInstance.get('/auth/profile');
+      const response = await authService.getProfile();
       setUser(response);
       profileForm.setFieldsValue({
         name: response.name || '',
@@ -40,7 +40,7 @@ const LandlordProfile = () => {
   const handleUpdateProfile = async (values) => {
     setProfileLoading(true);
     try {
-      const response = await axiosInstance.put('/auth/profile', {
+      const response = await authService.updateProfile({
         name: values.name,
         email: values.email,
         phone: values.phone,
@@ -66,7 +66,7 @@ const LandlordProfile = () => {
   const handleChangePassword = async (values) => {
     setPasswordLoading(true);
     try {
-      const res = await axiosInstance.put('/auth/change-password', {
+      const res = await authService.changePassword({
         currentPassword: values.oldPassword,
         newPassword: values.newPassword
       });

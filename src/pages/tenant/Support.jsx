@@ -4,7 +4,7 @@ import { Wrench, Clock, CheckCircle2, AlertCircle, History, ImagePlus } from 'lu
 import PageHeader from '../../components/admin/PageHeader';
 import SupportImage from '../../components/common/SupportImage';
 import '../../styles/tenant.css';
-import axiosInstance from '../../utils/axios';
+import tenantService from '../../services/tenantService';
 
 const { TextArea } = Input;
 
@@ -28,7 +28,7 @@ const TenantSupport = () => {
 
   // Khách thuê nhiều phòng phải chọn phòng gặp sự cố (backend trả 400 nếu thiếu)
   useEffect(() => {
-    axiosInstance.get('/tenant/summary')
+    tenantService.getSummary()
       .then((data) => {
         const rooms = (data?.contracts || []).filter((c) => c.status === 'active' && c.roomId);
         setActiveRooms(rooms);
@@ -38,7 +38,7 @@ const TenantSupport = () => {
 
   const fetchSupportRequests = async () => {
     try {
-      const data = await axiosInstance.get('/tenant/support');
+      const data = await tenantService.getSupportRequests();
       setRequests(data);
     } catch (err) {
       console.error('Error fetching support requests:', err);
@@ -52,12 +52,12 @@ const TenantSupport = () => {
     fetchSupportRequests();
   }, []);
 
-  // Chatbot vừa thay đổi dữ liệu (ChatWidget phát 'app:data-changed') thì tải lại
+  // Chatbot hoặc SSE vừa thay đổi dữ liệu thì tải lại
   useEffect(() => {
     const onChanged = () => { fetchSupportRequests(); };
     window.addEventListener('app:data-changed', onChanged);
     return () => window.removeEventListener('app:data-changed', onChanged);
-  });
+  }, []);
 
   const onFinish = async (values) => {
     setSubmitLoading(true);
@@ -69,9 +69,7 @@ const TenantSupport = () => {
       if (values.roomId) formData.append('roomId', values.roomId);
       (values.images || []).forEach((f) => f.originFileObj && formData.append('images', f.originFileObj));
       // axiosInstance mặc định ép Content-Type JSON, phải ghi đè để FormData không bị đổi sang JSON
-      const response = await axiosInstance.post('/tenant/support', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const response = await tenantService.createSupportRequest(formData);
       message.success(response.message || 'Gửi sự cố thành công!');
       form.resetFields();
       // Reload danh sách

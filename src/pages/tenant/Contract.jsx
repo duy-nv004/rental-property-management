@@ -4,10 +4,13 @@ import { Card, Spin, Row, Col, Tag, Empty, Button, Alert, message, Input, Modal,
 import dayjs from 'dayjs';
 import { FileSignature, ShieldCheck, Clock, AlertTriangle, XCircle, Printer, History, CalendarCheck, Building2, UploadCloud } from 'lucide-react';
 import '../../styles/tenant.css';
-import axiosInstance from '../../utils/axios';
+import tenantService from '../../services/tenantService';
+import aiService from '../../services/aiService';
 import SignaturePadModal from '../../components/common/SignaturePadModal';
+import ContractA4Viewer from '../../components/contract/ContractA4Viewer';
 import { expiryTag } from '../landlord/ContractManager';
 import { parseInventory } from '../../utils/contracts';
+import { buildPrintableContractHtml, openPrintDocument } from '../../utils/exportReport';
 
 const CONTRACT_STATUS_LABEL = {
   active: 'Đang hiệu lực',
@@ -44,9 +47,7 @@ const TenantContract = () => {
   const fetchContract = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await axiosInstance.get('/tenant/summary', {
-        params: selectedContractId ? { contractId: selectedContractId } : {}
-      });
+      const response = await tenantService.getSummary(selectedContractId);
       setData(response);
     } catch (err) {
       console.error('Error fetching contract:', err);
@@ -70,7 +71,7 @@ const TenantContract = () => {
 
   const fetchRequests = useCallback(async () => {
     try {
-      setRequests(await axiosInstance.get('/tenant/requests'));
+      setRequests(await tenantService.getRequests());
     } catch {
       setRequests([]);
     }
@@ -78,7 +79,7 @@ const TenantContract = () => {
 
   const fetchBookings = useCallback(async () => {
     try {
-      const list = await axiosInstance.get('/tenant/bookings');
+      const list = await tenantService.getBookings();
       setBookings(Array.isArray(list) ? list : []);
     } catch {
       setBookings([]);
@@ -130,9 +131,7 @@ const TenantContract = () => {
       const fd = new FormData();
       if (cccdFrontFile) fd.append('cccdImages', cccdFrontFile);
       if (cccdBackFile) fd.append('cccdImages', cccdBackFile);
-      const res = await axiosInstance.post('/ai/scan-cccd', fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const res = await aiService.scanCccd(fd);
       if (res?.data) {
         const { cccdNumber, dob, hometown } = res.data;
         if (cccdNumber) setTenantCccdInput(cccdNumber);
@@ -164,7 +163,7 @@ const TenantContract = () => {
     if (!requestDate) return message.warning('Vui lòng chọn ngày.');
     setRequestLoading(true);
     try {
-      const res = await axiosInstance.post(`/tenant/contract/${data.contract.id}/requests`, {
+      const res = await tenantService.createContractRequest(data.contract.id, {
         type: requestType, desiredDate: requestDate.format('YYYY-MM-DD'), note: requestNote || undefined
       });
       message.success(res.message || 'Đã gửi yêu cầu tới chủ nhà');
@@ -195,11 +194,9 @@ const TenantContract = () => {
         if (tenantCccdInput.trim()) fd.append('tenantCccd', tenantCccdInput.trim());
         if (tenantDobInput.trim()) fd.append('tenantDob', tenantDobInput.trim());
         if (tenantHometownInput.trim()) fd.append('tenantHometown', tenantHometownInput.trim());
-        await axiosInstance.post(`/tenant/contract/${data.contract.id}/sign`, fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        await tenantService.signContract(data.contract.id, fd, true);
       } else {
-        await axiosInstance.post(`/tenant/contract/${data.contract.id}/sign`, {
+        await tenantService.signContract(data.contract.id, {
           signature: signatureBase64,
         });
       }
@@ -226,7 +223,7 @@ const TenantContract = () => {
     }
     setRejectLoading(true);
     try {
-      await axiosInstance.post(`/tenant/contract/${data.contract.id}/reject`, {
+      await tenantService.rejectContract(data.contract.id, {
         reason: rejectReason
       });
       message.success('Bạn đã từ chối ký hợp đồng.');
@@ -526,270 +523,148 @@ const TenantContract = () => {
         <Button
           type="default"
           icon={<Printer size={15} aria-hidden="true" />}
-          onClick={() => window.print()}
+          onClick={() => openPrintDocument(buildPrintableContractHtml({
+            ...contract,
+            room,
+            building,
+            landlord,
+            tenant: profile,
+          }))}
           style={{ minHeight: 40 }}
         >
           In hợp đồng
         </Button>
       </div>
 
-      {/* BẢN HỢP ĐỒNG DẠNG GIẤY (LIVE PAPER CONTRACT) */}
-      <div className="printable-contract paper doc-paper" style={{ marginBottom: 24 }}>
-
-        <div className="paper-national">
-          <strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br />
-          <strong>Độc lập - Tự do - Hạnh phúc</strong>
-          <div className="paper-national-line" />
-        </div>
-
-        <div className="paper-heading">
-          <h2 className="paper-title">HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ</h2>
-          <small className="paper-basis">Căn cứ Bộ luật Dân sự nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.</small>
-        </div>
-
-        <p>Hôm nay, ngày {contract.startDate ? new Date(contract.startDate).getDate() : '...'} tháng {contract.startDate ? new Date(contract.startDate).getMonth() + 1 : '...'} năm {contract.startDate ? new Date(contract.startDate).getFullYear() : '...'}, chúng tôi gồm có:</p>
-
-        <div className="paper-section">
-          <strong>BÊN A: BÊN CHO THUÊ (PHÒNG TRỌ)</strong><br />
-          - Họ và Tên: {contract.landlordName || landlord?.name || 'N/A'}<br />
-          - Điện thoại: {contract.landlordPhone || landlord?.phone || 'N/A'}<br />
-          - CCCD số: {contract.landlordCccd || 'Chưa cung cấp'}<br />
-          - HK thường trú: {contract.landlordHometown || 'N/A'}<br />
-          - Địa chỉ bàn giao phòng thuê: {contract.landlordAddress || building?.address || 'N/A'}
-        </div>
-
-        <div className="paper-section">
-          <strong>BÊN B: BÊN THUÊ (PHÒNG TRỌ)</strong><br />
-          - Họ và Tên: {contract.tenantName || profile?.name || 'N/A'}<br />
-          - Điện thoại: {contract.tenantPhone || profile?.phone || 'N/A'}<br />
-          - CCCD số: {contract.tenantCccd || 'Chưa cung cấp'} {contract.tenantDob && ` - Ngày sinh: ${contract.tenantDob}`}<br />
-          - HK thường trú: {contract.tenantHometown || 'N/A'}
-          {(contract.cccdFrontUrl || contract.cccdBackUrl) && (
-            <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
-              {contract.cccdFrontUrl && (
-                <a href={contract.cccdFrontUrl} target="_blank" rel="noreferrer">
-                  <img
-                    src={contract.cccdFrontUrl}
-                    alt="CCCD mặt trước"
-                    style={{ width: 132, height: 84, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                  />
-                </a>
-              )}
-              {contract.cccdBackUrl && (
-                <a href={contract.cccdBackUrl} target="_blank" rel="noreferrer">
-                  <img
-                    src={contract.cccdBackUrl}
-                    alt="CCCD mặt sau"
-                    style={{ width: 132, height: 84, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                  />
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="paper-section">
-          <strong>ĐIỀU 1: ĐỐI TƯỢNG CỦA HỢP ĐỒNG</strong><br />
-          Bên A đồng ý cho bên B thuê phòng trọ số <strong>{room?.roomNumber}</strong> thuộc tòa nhà <strong>{building?.name}</strong>.<br />
-          - Thời hạn thuê phòng là tính từ ngày {formatDate(contract.startDate)} đến ngày {formatDate(contract.endDate)}.<br />
-          - Mục đích thuê để lưu trú sinh hoạt với số lượng người ở thực tế là: {contract.numTenants || 1} người.
-        </div>
-
-        <div className="paper-section">
-          <strong>ĐIỀU 2: GIÁ THUÊ VÀ PHƯƠNG THỨC THANH TOÁN</strong><br />
-          - Hai bên nhất trí giá thuê phòng trọ là: <strong>{formatVND(contract.rentPrice ?? room?.price)}/tháng</strong>.<br />
-          - Tiền đặt cọc phòng: <strong>{formatVND(contract.deposit)}</strong> (Được hoàn trả lại đầy đủ khi kết thúc hợp đồng theo quy định).<br />
-          - Đơn giá dịch vụ tiện ích áp dụng:<br />
-          &nbsp;&nbsp;+ Tiền điện: {formatVND(contract.electricityPrice)} / kWh (Chỉ số đầu: {contract.initialElectricity || 0} kWh)<br />
-          &nbsp;&nbsp;+ Tiền nước: {formatVND(contract.waterPrice)} / m³ (Chỉ số đầu: {contract.initialWater || 0} m³)<br />
-          &nbsp;&nbsp;+ Phí Internet: {formatVND(contract.internetPrice)} / tháng<br />
-          &nbsp;&nbsp;+ Phí vệ sinh dịch vụ: {formatVND(contract.cleaningPrice)} / tháng<br />
-          - Kỳ thanh toán: Bên B có nghĩa vụ thanh toán đầy đủ tiền phòng trọ và dịch vụ vào ngày {contract.paymentDay || 30} hàng tháng.
-        </div>
-
-        <div className="paper-section">
-          <strong>ĐIỀU 3: DANH SÁCH ĐỒ DÙNG VÀ THIẾT BỊ BÊN A BÀN GIAO</strong><br />
-          {parseInventory(contract.inventory).length > 0 ? (
-            <div className="scroll-x">
-              <table className="inv-table">
-                <thead>
-                  <tr>
-                    <th className="c col-stt">STT</th>
-                    <th>Tên loại thiết bị</th>
-                    <th className="c col-qty">Số lượng</th>
-                    <th>Tình trạng bàn giao</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {parseInventory(contract.inventory).map((item, index) => (
-                    <tr key={index}>
-                      <td className="c">{index + 1}</td>
-                      <td>{item.name}</td>
-                      <td className="c">{item.quantity}</td>
-                      <td>{item.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <span>Không bàn giao thiết bị đặc biệt nào kèm theo.</span>
-          )}
-        </div>
-
-        <div className="paper-section">
-          <strong>ĐIỀU 4: NỘI QUY VÀ CAM KẾT CHUNG</strong><br />
-          - Bên B có nghĩa vụ thanh toán tiền thuê phòng và các chi phí dịch vụ đúng hạn định.<br />
-          - Giữ gìn vệ sinh chung, nếp sống văn minh đô thị, giữ gìn trật tự và hạn chế tiếng ồn sau 23:00.<br />
-          - Tuân thủ nghiêm ngặt các quy định về an toàn phòng cháy chữa cháy (PCCC).<br />
-          - Không tự ý đục phá, sửa chữa hoặc làm thay đổi kết cấu hiện trạng phòng khi chưa có sự đồng ý của Bên A.<br />
-          - Thực hiện nghiêm túc việc khai báo tạm trú tạm vắng theo đúng quy định pháp luật.
-        </div>
-
-        {isTerminated && (
-          <div className="paper-section">
-            <strong>BIÊN BẢN THANH LÝ</strong><br />
-            Ngày thanh lý: {contract.terminatedAt ? formatDate(contract.terminatedAt) : 'N/A'}<br />
-            Tình trạng: Hợp đồng đã hoàn tất thủ tục trả phòng và thanh lý.
-          </div>
-        )}
-
-        {isViewingPending && (!contract.tenantCccdFront || !contract.tenantCccdBack) && (
-          <Card
-            size="small"
-            className="no-print"
-            style={{
-              marginTop: 18,
-              marginBottom: 14,
-              borderColor: '#99f6e4',
-              background: '#f0fdfa',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-              <div>
-                <div style={{ fontWeight: 700, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <UploadCloud size={17} color="#0f766e" aria-hidden="true" />
-                  Bổ sung ảnh CCCD 2 mặt trước khi ký hợp đồng
-                </div>
-                <div style={{ fontSize: 13, color: '#475569' }}>
-                  Hợp đồng chưa có đủ 2 mặt CCCD từ chủ nhà. Vui lòng tải lên mặt trước &amp; mặt sau (có thể bấm Quét AI để tự điền).
-                </div>
-              </div>
-              <Button
+      {/* BẢN HỢP ĐỒNG PHÂN TRANG A4 THỰC TẾ */}
+      <div style={{ marginBottom: 24 }}>
+        <ContractA4Viewer
+          contract={contract}
+          room={room}
+          building={building}
+          landlord={landlord}
+          tenant={profile}
+          parseInventory={parseInventory}
+          formatVND={formatVND}
+          formatDate={formatDate}
+          showCccdImages
+          extraPage2BeforeSignatures={
+            isViewingPending && (!contract.tenantCccdFront || !contract.tenantCccdBack) ? (
+              <Card
                 size="small"
-                loading={cccdScanLoading}
-                disabled={!cccdFrontFile && !cccdBackFile}
-                onClick={handleScanCccdByAi}
+                className="no-print"
+                style={{
+                  marginTop: 18,
+                  marginBottom: 14,
+                  borderColor: '#99f6e4',
+                  background: '#f0fdfa',
+                }}
               >
-                Quét CCCD bằng AI
-              </Button>
-            </div>
-
-            <Row gutter={[12, 12]}>
-              <Col xs={24} sm={12}>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  CCCD Mặt trước
-                </label>
-                <div style={{ border: '1px dashed #0f766e', borderRadius: 8, padding: 10, background: '#fff' }}>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/*"
-                    data-testid="tenant-cccd-front"
-                    onChange={(e) => handleSelectCccdFile('front', e.target.files?.[0])}
-                  />
-                  {cccdFrontPreview && (
-                    <img
-                      src={cccdFrontPreview}
-                      alt="Xem trước CCCD mặt trước"
-                      style={{ marginTop: 8, width: '100%', maxHeight: 110, objectFit: 'cover', borderRadius: 6 }}
-                    />
-                  )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <UploadCloud size={17} color="#0f766e" aria-hidden="true" />
+                      Bổ sung ảnh CCCD 2 mặt trước khi ký hợp đồng
+                    </div>
+                    <div style={{ fontSize: 13, color: '#475569' }}>
+                      Hợp đồng chưa có đủ 2 mặt CCCD từ chủ nhà. Vui lòng tải lên mặt trước &amp; mặt sau (có thể bấm Quét AI để tự điền).
+                    </div>
+                  </div>
+                  <Button
+                    size="small"
+                    loading={cccdScanLoading}
+                    disabled={!cccdFrontFile && !cccdBackFile}
+                    onClick={handleScanCccdByAi}
+                  >
+                    Quét CCCD bằng AI
+                  </Button>
                 </div>
-              </Col>
-              <Col xs={24} sm={12}>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  CCCD Mặt sau
-                </label>
-                <div style={{ border: '1px dashed #0f766e', borderRadius: 8, padding: 10, background: '#fff' }}>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/*"
-                    data-testid="tenant-cccd-back"
-                    onChange={(e) => handleSelectCccdFile('back', e.target.files?.[0])}
-                  />
-                  {cccdBackPreview && (
-                    <img
-                      src={cccdBackPreview}
-                      alt="Xem trước CCCD mặt sau"
-                      style={{ marginTop: 8, width: '100%', maxHeight: 110, objectFit: 'cover', borderRadius: 6 }}
+
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} sm={12}>
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                      CCCD Mặt trước
+                    </label>
+                    <div style={{ border: '1px dashed #0f766e', borderRadius: 8, padding: 10, background: '#fff' }}>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/*"
+                        data-testid="tenant-cccd-front"
+                        onChange={(e) => handleSelectCccdFile('front', e.target.files?.[0])}
+                      />
+                      {cccdFrontPreview && (
+                        <img
+                          src={cccdFrontPreview}
+                          alt="Xem trước CCCD mặt trước"
+                          style={{ marginTop: 8, width: '100%', maxHeight: 110, objectFit: 'cover', borderRadius: 6 }}
+                        />
+                      )}
+                    </div>
+                  </Col>
+                  <Col xs={24} sm={12}>
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                      CCCD Mặt sau
+                    </label>
+                    <div style={{ border: '1px dashed #0f766e', borderRadius: 8, padding: 10, background: '#fff' }}>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/*"
+                        data-testid="tenant-cccd-back"
+                        onChange={(e) => handleSelectCccdFile('back', e.target.files?.[0])}
+                      />
+                      {cccdBackPreview && (
+                        <img
+                          src={cccdBackPreview}
+                          alt="Xem trước CCCD mặt sau"
+                          style={{ marginTop: 8, width: '100%', maxHeight: 110, objectFit: 'cover', borderRadius: 6 }}
+                        />
+                      )}
+                    </div>
+                  </Col>
+                </Row>
+
+                <Row gutter={[12, 10]} style={{ marginTop: 12 }}>
+                  <Col xs={24} sm={8}>
+                    <label htmlFor="tenant-cccd-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                      Số CCCD
+                    </label>
+                    <Input
+                      id="tenant-cccd-input"
+                      inputMode="numeric"
+                      maxLength={12}
+                      placeholder="12 chữ số (tự điền AI)"
+                      value={tenantCccdInput}
+                      onChange={(e) => setTenantCccdInput(e.target.value)}
                     />
-                  )}
-                </div>
-              </Col>
-            </Row>
-
-            <Row gutter={[12, 10]} style={{ marginTop: 12 }}>
-              <Col xs={24} sm={8}>
-                <label htmlFor="tenant-cccd-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Số CCCD
-                </label>
-                <Input
-                  id="tenant-cccd-input"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="12 chữ số (tự điền AI)"
-                  value={tenantCccdInput}
-                  onChange={(e) => setTenantCccdInput(e.target.value)}
-                />
-              </Col>
-              <Col xs={24} sm={8}>
-                <label htmlFor="tenant-dob-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Ngày sinh
-                </label>
-                <Input
-                  id="tenant-dob-input"
-                  placeholder="DD/MM/YYYY"
-                  value={tenantDobInput}
-                  onChange={(e) => setTenantDobInput(e.target.value)}
-                />
-              </Col>
-              <Col xs={24} sm={8}>
-                <label htmlFor="tenant-hometown-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Quê quán / Thường trú
-                </label>
-                <Input
-                  id="tenant-hometown-input"
-                  placeholder="Nhập địa chỉ thường trú"
-                  value={tenantHometownInput}
-                  onChange={(e) => setTenantHometownInput(e.target.value)}
-                />
-              </Col>
-            </Row>
-          </Card>
-        )}
-
-        <div className="paper-signs">
-          <div className="paper-sign">
-            <strong>Đại diện Bên A</strong><br />
-            <small className="paper-sign-hint">(Ký và ghi rõ họ tên)</small>
-            {contract.landlordSignature ? (
-              <div className="paper-sign-slot">
-                <img src={contract.landlordSignature} alt="Chữ ký bên A" className="paper-sign-img" /><br />
-                <small className="paper-sign-hint">Ký ngày: {contract.landlordSignedAt ? formatDate(contract.landlordSignedAt) : 'N/A'}</small>
-              </div>
-            ) : <div className="paper-sign-gap" />}
-            <strong>{contract.landlordName || landlord?.name || 'N/A'}</strong>
-          </div>
-
-          <div className="paper-sign">
-            <strong>Đại diện Bên B</strong><br />
-            <small className="paper-sign-hint">(Ký và ghi rõ họ tên)</small>
-            {contract.tenantSignature ? (
-              <div className="paper-sign-slot">
-                <img src={contract.tenantSignature} alt="Chữ ký bên B" className="paper-sign-img" /><br />
-                <small className="paper-sign-hint">Ký ngày: {contract.tenantSignedAt ? formatDate(contract.tenantSignedAt) : 'N/A'}</small>
-              </div>
-            ) : isViewingPending ? (
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <label htmlFor="tenant-dob-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                      Ngày sinh
+                    </label>
+                    <Input
+                      id="tenant-dob-input"
+                      placeholder="DD/MM/YYYY"
+                      value={tenantDobInput}
+                      onChange={(e) => setTenantDobInput(e.target.value)}
+                    />
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <label htmlFor="tenant-hometown-input" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                      Quê quán / Thường trú
+                    </label>
+                    <Input
+                      id="tenant-hometown-input"
+                      placeholder="Nhập địa chỉ thường trú"
+                      value={tenantHometownInput}
+                      onChange={(e) => setTenantHometownInput(e.target.value)}
+                    />
+                  </Col>
+                </Row>
+              </Card>
+            ) : null
+          }
+          tenantPendingSignatureNode={
+            isViewingPending ? (
               <div className="paper-sign-wait" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                 <span>(Hợp đồng chưa được ký bởi Bên B)</span>
                 <div className="sign-pending-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -812,13 +687,9 @@ const TenantContract = () => {
               </div>
             ) : isTerminated ? (
               <div className="paper-sign-wait">(Hợp đồng đã thanh lý)</div>
-            ) : (
-              <div className="paper-sign-wait">(Chờ người thuê ký xác nhận)</div>
-            )}
-            <strong>{contract.tenantName || profile?.name || 'N/A'}</strong>
-          </div>
-        </div>
-
+            ) : null
+          }
+        />
       </div>
 
       {/* MODAL KÝ SỐ CANVAS CHO KHÁCH THUÊ */}

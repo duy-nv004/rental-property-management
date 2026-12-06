@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Bot, Building2, X, SendHorizontal, Loader2, Check, Ban, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import chatService from '../../services/chatService';
 import {
   actionCardLabels,
   appendMessage,
@@ -72,7 +72,7 @@ const ChatWidget = () => {
     setSending(true);
     try {
       // axios interceptor trả thẳng body -> response là { reply, pendingAction?, warning? }
-      const data = await axiosInstance.post('/chat', { messages: history });
+      const data = await chatService.sendMessage(history);
       setMessages(appendMessage(history, {
         role: 'assistant',
         content: data.reply,
@@ -91,7 +91,7 @@ const ChatWidget = () => {
     if (executing) return;
     setExecuting(true);
     try {
-      const data = await axiosInstance.post('/chat/execute', { tool, params, actionId });
+      const data = await chatService.executeAction({ tool, params, actionId });
       const isNeedsReadings = !!data?.needsFinalReadings;
       if (!isNeedsReadings) {
         // Báo các trang danh sách tải lại dữ liệu vừa bị chatbot thay đổi

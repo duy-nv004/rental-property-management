@@ -4,7 +4,7 @@ import {
   BarChart, Bar, Line, ComposedChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend
 } from 'recharts';
 import { Wallet, TrendingUp, AlertCircle, Lightbulb, CheckCircle2, Wrench, PiggyBank, Home, FileSpreadsheet } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import invoiceService from '../../services/invoiceService';
 import PageHeader from '../../components/admin/PageHeader';
 import { buildFinancialCsv, downloadCsvFile } from '../../utils/exportReport';
 
@@ -33,7 +33,7 @@ const Financials = () => {
   const fetchStats = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const data = await axiosInstance.get(`/invoices/status?month=${selectedMonth}&year=${selectedYear}`);
+      const data = await invoiceService.getRevenueStats(selectedMonth, selectedYear);
       setStats(data.stats);
     } catch (err) {
       console.error('Error fetching revenue stats:', err);

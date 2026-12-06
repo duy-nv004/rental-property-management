@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import '../../styles/tenant.css';
-import axiosInstance from '../../utils/axios';
+import tenantService from '../../services/tenantService';
 
 const StatCard = ({ label, value, note, icon, tone, action }) => (
   <Card className="stat-card stat-card-tight mobile-compact">
@@ -30,7 +30,7 @@ const TenantDashboard = () => {
   useEffect(() => {
     const fetchSummary = async () => {
       try {
-        const response = await axiosInstance.get('/tenant/summary');
+        const response = await tenantService.getSummary();
         setData(response);
       } catch (err) {
         console.error('Error fetching dashboard summary:', err);
@@ -53,8 +53,9 @@ const TenantDashboard = () => {
     );
   }
 
-  // Trường hợp người thuê chưa có cả hợp đồng active lẫn hợp đồng chờ ký
-  if (!data || (!data.hasActiveContract && !data.hasPendingContract)) {
+  // Trường hợp người thuê chưa có hợp đồng nào (kể cả active, chờ ký hoặc đã thanh lý)
+  const hasAnyContract = Boolean(data && (data.hasActiveContract || data.hasPendingContract || data.contract || (Array.isArray(data.contracts) && data.contracts.length > 0)));
+  if (!hasAnyContract) {
     return (
       <div className="page-shell-tight">
         <Card className="empty-card" variant="borderless">
@@ -81,9 +82,18 @@ const TenantDashboard = () => {
 
   const { profile, room, building, landlord, invoices, supportRequests } = data;
 
-  // Tính số tiền chưa đóng
+  // Tính số tiền chưa đóng (đã trừ phần đã thanh toán một phần)
   const unpaidInvoices = invoices.filter(inv => !inv.isPaid);
-  const totalUnpaid = unpaidInvoices.reduce((sum, inv) => sum + parseFloat(inv.totalAmount), 0);
+  const totalUnpaid = unpaidInvoices.reduce(
+    (sum, inv) => sum + Math.max(0, parseFloat(inv.totalAmount || 0) - parseFloat(inv.paidAmount || 0)),
+    0
+  );
+
+  const contractStatusLabel = data.hasActiveContract
+    ? 'Đang hoạt động'
+    : data.hasPendingContract
+      ? 'Chờ ký hợp đồng'
+      : 'Đã thanh lý';
 
   return (
     <div className="page-shell tenant-page">
@@ -99,7 +109,7 @@ const TenantDashboard = () => {
           </span>
           <span className="hero-chip">
             <CheckCircle2 size={14} aria-hidden="true" />
-            Đang hoạt động
+            {contractStatusLabel}
           </span>
         </div>
       </div>

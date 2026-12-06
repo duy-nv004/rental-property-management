@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Empty, Spin, Tag, Popover, Badge, message } from 'antd';
+import { Button, Input, Select, Empty, Spin, Tag, Popover, Badge, Pagination, message } from 'antd';
 import {
   Building2,
   MapPin,
@@ -16,7 +16,9 @@ import {
   ArrowRight,
   LogOut,
 } from 'lucide-react';
+import publicService from '../../services/publicService';
 import axiosInstance from '../../utils/axios';
+import { performLogout } from '../../utils/authSession';
 import {
   ROOM_AMENITY_OPTIONS,
   DEFAULT_GEO_FALLBACK,
@@ -66,16 +68,15 @@ const PublicRooms = () => {
   const [geoCoords, setGeoCoords] = useState(null); // { lat, lng, label }
   const [radiusKm, setRadiusKm] = useState('5');
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalRooms, setTotalRooms] = useState(0);
+  const pageSize = 24;
 
   const accessToken = localStorage.getItem('accessToken');
   const role = localStorage.getItem('role');
 
-  const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('role');
-    localStorage.removeItem('username');
-    localStorage.removeItem('user');
-    navigate('/login');
+  const handleLogout = async () => {
+    await performLogout(axiosInstance, () => navigate('/login'));
   };
 
   const dashboardPath =
@@ -83,11 +84,11 @@ const PublicRooms = () => {
       ? '/landlord/dashboard'
       : role === 'admin'
         ? '/admin/dashboard'
-        : '/tenant/contract';
+        : '/tenant/dashboard';
 
   const fetchLocations = useCallback(async () => {
     try {
-      const res = await axiosInstance.get('/public/locations');
+      const res = await publicService.getLocations();
       if (res && Array.isArray(res.cities)) {
         setLocations(mergeLocationOptions(DEFAULT_VN_LOCATIONS, res));
       }
@@ -99,7 +100,7 @@ const PublicRooms = () => {
   const fetchRooms = useCallback(async () => {
     setLoading(true);
     try {
-      const params = { limit: 48, sort };
+      const params = { page, limit: pageSize, sort };
       if (city) params.city = city;
       if (district) params.district = district;
       if (ward) params.ward = ward;
@@ -114,9 +115,10 @@ const PublicRooms = () => {
         if (radiusKm && radiusKm !== 'all') params.radiusKm = radiusKm;
       }
 
-      const res = await axiosInstance.get('/public/rooms', { params });
+      const res = await publicService.getRooms(params);
       const fetched = Array.isArray(res?.rooms) ? res.rooms : Array.isArray(res) ? res : [];
       setRooms(fetched);
+      setTotalRooms(Number(res?.total ?? fetched.length));
 
       // Hợp nhất địa điểm suy luận từ danh sách phòng vào danh mục khu vực
       const fromRooms = extractLocationOptions(fetched);
@@ -129,7 +131,7 @@ const PublicRooms = () => {
     } finally {
       setLoading(false);
     }
-  }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm]);
+  }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm, page]);
 
   useEffect(() => {
     fetchLocations();
@@ -759,6 +761,20 @@ const PublicRooms = () => {
                 </article>
               );
             })}
+          </div>
+        )}
+        {!loading && totalRooms > pageSize && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 28 }}>
+            <Pagination
+              current={page}
+              pageSize={pageSize}
+              total={totalRooms}
+              showSizeChanger={false}
+              onChange={(nextPage) => {
+                setPage(nextPage);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           </div>
         )}
       </main>

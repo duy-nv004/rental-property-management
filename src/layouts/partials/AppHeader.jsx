@@ -3,6 +3,7 @@ import { Avatar, Badge, Popover, Button, Empty, Drawer } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, Building2, Menu as MenuIcon } from 'lucide-react';
 import axiosInstance from '../../utils/axios';
+import notificationService from '../../services/notificationService';
 import { performLogout } from '../../utils/authSession';
 
 const getNotificationTargetRoute = (notification, profilePath = '') => {
@@ -34,7 +35,7 @@ const AppHeader = ({ isMobile, onMenuClick, roleLabel, profilePath, withNotifica
 
   const fetchNotifications = async () => {
     try {
-      const data = await axiosInstance.get('/notifications');
+      const data = await notificationService.getNotifications();
       const list = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
       setNotifications(list);
     } catch (err) {
@@ -54,7 +55,7 @@ const AppHeader = ({ isMobile, onMenuClick, roleLabel, profilePath, withNotifica
 
   const markRead = async (id) => {
     try {
-      await axiosInstance.put(`/notifications/${id}/read`);
+      await notificationService.markAsRead(id);
       fetchNotifications();
     } catch (err) {
       console.error(err);
@@ -74,7 +75,7 @@ const AppHeader = ({ isMobile, onMenuClick, roleLabel, profilePath, withNotifica
 
   const markAllRead = async () => {
     try {
-      await axiosInstance.put('/notifications/read-all');
+      await notificationService.markAllAsRead();
       fetchNotifications();
     } catch (err) {
       console.error(err);

@@ -3,7 +3,8 @@ import { Card, Button, Avatar, Row, Col, Alert, Form, Input, Divider, message, S
 import { Phone, Mail, CreditCard, Send, CheckCircle2, Lock, KeyRound, Smartphone } from 'lucide-react';
 import PageHeader from '../../components/admin/PageHeader';
 import '../../styles/tenant.css';
-import axiosInstance from '../../utils/axios';
+import tenantService from '../../services/tenantService';
+import authService from '../../services/authService';
 import { CccdUploadFields, occupantFormData } from '../landlord/ContractManager';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
 
@@ -21,7 +22,7 @@ const TenantProfile = () => {
 
   const fetchOccupants = async (id) => {
     try {
-      setOccupants(await axiosInstance.get(`/tenant/contract/${id}/occupants`));
+      setOccupants(await tenantService.getOccupants(id));
     } catch {
       setOccupants([]);
     }
@@ -29,9 +30,7 @@ const TenantProfile = () => {
 
   const handleAddOccupant = async (values) => {
     try {
-      const res = await axiosInstance.post(`/tenant/contract/${contractId}/occupants`, occupantFormData(values), {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const res = await tenantService.addOccupant(contractId, occupantFormData(values));
       message.success(res.message || 'Đã thêm người ở cùng');
       setOccupantModal(false);
       fetchOccupants(contractId);
@@ -43,7 +42,7 @@ const TenantProfile = () => {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const response = await axiosInstance.get('/tenant/summary');
+        const response = await tenantService.getSummary();
         setProfile(response.profile);
         const contractList = Array.isArray(response.contracts) && response.contracts.length > 0
           ? response.contracts
@@ -69,7 +68,7 @@ const TenantProfile = () => {
     if (!profile || profile.telegramChatId) return undefined;
     const refreshProfile = async () => {
       try {
-        const response = await axiosInstance.get('/tenant/summary');
+        const response = await tenantService.getSummary();
         setProfile(response.profile);
       } catch {
         // Giữ nguyên trạng thái cũ nếu lỗi mạng
@@ -89,7 +88,7 @@ const TenantProfile = () => {
     // Mở tab trước khi await để trình duyệt không chặn popup
     const tab = window.open('', '_blank');
     try {
-      const res = await axiosInstance.get('/auth/telegram-link');
+      const res = await authService.getTelegramLink();
       if (tab) {
         tab.opener = null;
         tab.location.href = res.telegramConnectLink;
@@ -105,7 +104,7 @@ const TenantProfile = () => {
   const handlePasswordChange = async (values) => {
     setChangePasswordLoading(true);
     try {
-      const res = await axiosInstance.put('/auth/change-password', {
+      const res = await authService.changePassword({
         currentPassword: values.currentPassword,
         newPassword: values.newPassword
       });
@@ -302,7 +301,9 @@ const TenantProfile = () => {
                   }))}
                 />
               )}
-              <Button onClick={() => { occupantForm.resetFields(); setOccupantModal(true); }}>Thêm người ở cùng</Button>
+              {(contracts.find((c) => c.id === contractId)?.status === 'active') && (
+                <Button onClick={() => { occupantForm.resetFields(); setOccupantModal(true); }}>Thêm người ở cùng</Button>
+              )}
             </Space>
           }
         >

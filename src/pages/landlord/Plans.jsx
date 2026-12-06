@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Card, Button, Modal, Tag, Spin, Alert, Space, message, Segmented } from 'antd';
 import { Landmark, Crown, Clock, Calendar, CheckCircle2, Zap, Loader2, AlertTriangle, Sparkles, Building, DoorOpen, Cpu, XCircle, Bot } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
 
 const PLAN_TIERS = { free: 0, basic: 1, pro: 2 };
@@ -62,12 +62,12 @@ const Plans = () => {
     setLoading(true);
     try {
       const [plansData, profileData, configData] = await Promise.all([
-        axiosInstance.get('/auth/plans'),
-        axiosInstance.get('/auth/profile').catch((err) => {
+        authService.getPlans(),
+        authService.getProfile().catch((err) => {
           console.error('Lỗi lấy thông tin profile:', err);
           return null;
         }),
-        axiosInstance.get('/sepay/config').catch((err) => {
+        authService.getSepayConfig().catch((err) => {
           console.error('Lỗi tải cấu hình SePay ngân hàng:', err);
           return null;
         }),
@@ -118,7 +118,7 @@ const Plans = () => {
       }
 
       try {
-        const freshProfile = await axiosInstance.get('/auth/profile');
+        const freshProfile = await authService.getProfile();
         if (freshProfile) {
           const isTargetPlanActive = freshProfile.plan?.toLowerCase() === selectedPlan.name.toLowerCase();
           const planChanged = freshProfile.plan?.toLowerCase() !== initialPlan?.toLowerCase();
@@ -152,15 +152,7 @@ const Plans = () => {
     if (!reqToCancel?.id) return;
     setCancellingUpgrade(true);
     try {
-      try {
-        await axiosInstance.delete(`/auth/upgrade-request/${reqToCancel.id}`);
-      } catch (err) {
-        if (err.response?.status === 404 || err.response?.status === 405) {
-          await axiosInstance.post('/auth/upgrade-request/cancel', { id: reqToCancel.id });
-        } else {
-          throw err;
-        }
-      }
+      await authService.cancelUpgradeRequest(reqToCancel.id);
       message.success(`Đã hủy yêu cầu nâng cấp #${reqToCancel.id}.`);
       setPendingUpgrade(null);
       setPaymentModalVisible(false);
@@ -178,7 +170,7 @@ const Plans = () => {
     // Gói Miễn phí thì kích hoạt trực tiếp, không mở modal QR thanh toán
     if (plan.name.toLowerCase() === 'free' || parseFloat(plan.price) === 0) {
       try {
-        const response = await axiosInstance.post('/auth/upgrade-request', {
+        const response = await authService.createUpgradeRequest({
           planName: 'free',
           billingCycle: 'monthly',
         });
@@ -202,7 +194,7 @@ const Plans = () => {
     setSubmittingPlan(plan.name);
     setPollTimedOut(false);
     try {
-      const response = await axiosInstance.post('/auth/upgrade-request', {
+      const response = await authService.createUpgradeRequest({
         planName: plan.name,
         billingCycle,
       });

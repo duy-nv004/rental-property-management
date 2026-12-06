@@ -2,10 +2,10 @@
  * Quy tắc kiểm tra dữ liệu và định dạng số tiền dùng chung cho các Form trong hệ thống.
  */
 
-export const VN_PHONE_REGEX = /^0\d{9,10}$/;
+export const VN_PHONE_REGEX = /^0[35789]\d{8}$/;
 export const VN_PHONE_RULE = {
   pattern: VN_PHONE_REGEX,
-  message: 'Số điện thoại Việt Nam gồm 10-11 số bắt đầu bằng 0!',
+  message: 'Số điện thoại Việt Nam gồm 10 chữ số (đầu 03, 05, 07, 08, 09)!',
 };
 
 export const CCCD_REGEX = /^\d{12}$/;

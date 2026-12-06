@@ -31,7 +31,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import publicService from '../../services/publicService';
 import {
   buildRoomImageUrl,
   formatVND,
@@ -111,7 +111,7 @@ const PublicRoomDetail = () => {
   const fetchRoomDetail = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await axiosInstance.get(`/public/rooms/${id}`);
+      const data = await publicService.getRoomDetail(id);
       setRoom(data);
       setActiveImageIdx(0);
     } catch (err) {
@@ -152,10 +152,7 @@ const PublicRoomDetail = () => {
     const checkStatus = async () => {
       try {
         const tok = getBookingLookupToken(depositSession?.booking);
-        const statusUrl = tok
-          ? `/public/bookings/${bookingId}/status?token=${encodeURIComponent(tok)}`
-          : `/public/bookings/${bookingId}/status`;
-        const res = await axiosInstance.get(statusUrl);
+        const res = await publicService.getBookingStatus(bookingId, tok);
         if (cancelled || !res) return;
         setDepositLiveStatus(res);
         if (res.status === 'deposit_paid' || res.paymentStatus === 'paid') {
@@ -232,7 +229,7 @@ const PublicRoomDetail = () => {
   const handleViewingSubmit = async (values) => {
     setViewingSubmitting(true);
     try {
-      const res = await axiosInstance.post('/public/bookings', {
+      const res = await publicService.createBooking({
         roomId: room.id,
         type: 'viewing',
         guestName: values.guestName,
@@ -260,7 +257,7 @@ const PublicRoomDetail = () => {
   const handleDepositSubmit = async (values) => {
     setDepositSubmitting(true);
     try {
-      const res = await axiosInstance.post('/public/bookings', {
+      const res = await publicService.createBooking({
         roomId: room.id,
         type: 'deposit',
         guestName: values.guestName,
@@ -296,14 +293,11 @@ const PublicRoomDetail = () => {
     if (!depositSession?.booking?.id) return;
     try {
       const tok = getBookingLookupToken(depositSession?.booking);
-      const url = tok
-        ? `/public/bookings/${depositSession.booking.id}/mark-transferred?token=${encodeURIComponent(tok)}`
-        : `/public/bookings/${depositSession.booking.id}/mark-transferred`;
-      const res = await axiosInstance.post(url);
+      const res = await publicService.markBookingTransferred(depositSession.booking.id, tok);
       setReportedTransfer(true);
       setDepositLiveStatus((prev) => ({
         ...prev,
-        paymentStatus: res?.paymentStatus || 'reported',
+        paymentStatus: res?.paymentStatus || 'pending',
       }));
       message.success(res?.message || 'Đã ghi nhận thông báo chuyển khoản.');
     } catch (err) {
@@ -448,10 +442,10 @@ const PublicRoomDetail = () => {
                 type="primary"
                 className="public-btn-touch"
                 onClick={() =>
-                  navigate(localStorage.getItem('role') === 'landlord' ? '/landlord/dashboard' : '/tenant/contract')
+                  navigate(localStorage.getItem('role') === 'landlord' ? '/landlord/dashboard' : '/tenant/dashboard')
                 }
               >
-                {localStorage.getItem('role') === 'landlord' ? 'Trang quản lý' : 'Lịch hẹn & Hợp đồng'}
+                {localStorage.getItem('role') === 'landlord' ? 'Trang quản lý' : 'Trang người thuê'}
               </Button>
             ) : (
               <Button type="primary" className="public-btn-touch" onClick={() => navigate('/login')}>
@@ -982,10 +976,10 @@ const PublicRoomDetail = () => {
                 type="primary"
                 block
                 className="public-btn-touch"
-                disabled={reportedTransfer || depositLiveStatus?.paymentStatus === 'reported'}
+                disabled={reportedTransfer || depositLiveStatus?.paymentStatus === 'pending'}
                 onClick={handleMarkTransferred}
               >
-                {reportedTransfer || depositLiveStatus?.paymentStatus === 'reported'
+                {reportedTransfer || depositLiveStatus?.paymentStatus === 'pending'
                   ? 'Đã báo chuyển khoản — Đang chờ xác nhận'
                   : 'Tôi đã chuyển khoản'}
               </Button>

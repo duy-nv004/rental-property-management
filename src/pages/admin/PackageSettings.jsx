@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Row, Col, Card, InputNumber, Button, Form, Radio, message, Spin, Tag, Grid } from 'antd';
 import { ShieldCheck, Cpu, Save, Bot } from 'lucide-react';
 import PropTypes from 'prop-types';
-import axiosInstance from '../../utils/axios';
+import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 
 const TIERS = {
@@ -182,7 +182,7 @@ const PackageSettings = () => {
 
   const fetchPlans = async () => {
     try {
-      const data = await axiosInstance.get('/admin/plans');
+      const data = await adminService.getPlans();
       setPlans(data);
     } catch (err) {
       console.error(err);
@@ -197,7 +197,7 @@ const PackageSettings = () => {
   }, []);
 
   const handleSavePlan = async (id, payload) => {
-    await axiosInstance.put(`/admin/plans/${id}`, payload);
+    await adminService.updatePlan(id, payload);
     fetchPlans(); // Tải lại dữ liệu mới nhất
   };
 

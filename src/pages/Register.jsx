@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Form, Input, Button, Segmented, message } from 'antd';
 import { Mail, Lock, User, Phone, ArrowRight } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import axiosInstance from '../utils/axios';
+import authService from '../services/authService';
 import AuthLayout from '../components/common/AuthLayout';
 
 const iconProps = { size: 18, color: '#64748B', 'aria-hidden': true };
@@ -25,7 +25,7 @@ const Register = () => {
     setLoading(true);
     try {
       if (accountRole === 'tenant') {
-        const response = await axiosInstance.post('/auth/register-tenant', {
+        const response = await authService.registerTenant({
           name: values.name,
           phone: values.phone,
           email: values.email || undefined,
@@ -49,7 +49,7 @@ const Register = () => {
             }));
           }
           message.success('Đăng ký người thuê thành công!');
-          navigate('/tenant/contract');
+          navigate('/tenant/dashboard');
         } else {
           message.error('Đăng ký thất bại. Vui lòng kiểm tra lại phản hồi hệ thống.');
         }
@@ -57,7 +57,7 @@ const Register = () => {
       }
 
       // Gọi API đăng ký chủ nhà
-      const response = await axiosInstance.post('/auth/register', {
+      const response = await authService.registerLandlord({
         email: values.email,
         password: values.password,
         name: values.name,
@@ -71,7 +71,7 @@ const Register = () => {
         // Lưu user giống Login.jsx; register trả phẳng như login, thiếu id thì lấy /auth/profile
         let u = response.user || (response.id ? response : null);
         if (!u) {
-          try { u = await axiosInstance.get('/auth/profile'); } catch { u = null; }
+          try { u = await authService.getProfile(); } catch { u = null; }
         }
         if (u) {
           localStorage.setItem('user', JSON.stringify({
@@ -149,7 +149,7 @@ const Register = () => {
             label="Số điện thoại"
             rules={[
               { required: true, message: 'Vui lòng nhập số điện thoại!' },
-              { pattern: /^0\d{9,10}$/, message: 'Số điện thoại Việt Nam gồm 10-11 số bắt đầu bằng 0!' },
+              { pattern: /^0[35789]\d{8}$/, message: 'Số điện thoại Việt Nam gồm 10 chữ số (đầu 03, 05, 07, 08, 09)!' },
             ]}
           >
             <Input prefix={<Phone {...iconProps} />} placeholder="0912345678" autoComplete="tel" />

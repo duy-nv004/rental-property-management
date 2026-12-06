@@ -5,7 +5,15 @@
 
 export const isAuthEndpoint = (url) => {
     if (!url || typeof url !== 'string') return false;
-    return url.includes('/auth/login') || url.includes('/auth/refresh-token') || url.includes('/auth/register');
+    return (
+        url.includes('/auth/login')
+        || url.includes('/auth/refresh-token')
+        || url.includes('/auth/register')
+        || url.includes('/auth/logout')
+        || url.includes('/auth/forgot-password')
+        || url.includes('/auth/reset-password')
+        || url.includes('/auth/appeal')
+    );
 };
 
 export const createRefreshQueue = () => {
@@ -66,6 +74,9 @@ export const performLogout = async (apiClient, navigate) => {
         // Bỏ qua lỗi kết nối máy chủ để người dùng vẫn đăng xuất client thành công
     } finally {
         ['accessToken', 'role', 'username', 'user'].forEach((k) => localStorage.removeItem(k));
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('auth:session-changed'));
+        }
         localStorage.clear();
         if (typeof navigate === 'function') {
             navigate('/login');

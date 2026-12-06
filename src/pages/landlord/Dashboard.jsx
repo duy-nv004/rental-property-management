@@ -4,7 +4,8 @@ import { Row, Col, Card, Tag, Table, Button, Spin, message, Select, Empty, Alert
 import { ArrowRight, Wrench, CheckCircle2, Home, Wallet, AlertCircle, Gauge, Lightbulb, Zap, TrendingUp } from 'lucide-react';
 import { BarChart, Bar, Line, ComposedChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend } from 'recharts';
 import { useNavigate } from 'react-router-dom';
-import axiosInstance from '../../utils/axios';
+import invoiceService from '../../services/invoiceService';
+import buildingService from '../../services/buildingService';
 import PageHeader from '../../components/admin/PageHeader';
 
 const STATUS_TAGS = {
@@ -70,7 +71,7 @@ const LandlordDashboard = () => {
   const fetchStats = useCallback(async () => {
     setStatsLoading(true);
     try {
-      const data = await axiosInstance.get(`/invoices/status?month=${selectedMonth}&year=${selectedYear}`);
+      const data = await invoiceService.getRevenueStats(selectedMonth, selectedYear);
       setStats(data.stats);
     } catch (err) {
       console.error('Error fetching dashboard financials:', err);
@@ -84,8 +85,8 @@ const LandlordDashboard = () => {
     setLoading(true);
     try {
       const [roomsData, supportData] = await Promise.all([
-        axiosInstance.get('/manage/rooms'),
-        axiosInstance.get('/manage/support-requests')
+        buildingService.getRooms(),
+        buildingService.getSupportRequests()
       ]);
       setRooms(roomsData);
       setSupportRequests(supportData);

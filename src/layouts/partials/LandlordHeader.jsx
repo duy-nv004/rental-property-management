@@ -3,6 +3,7 @@ import { Avatar, Space, Badge, Popover } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, Building, Menu as MenuIcon } from 'lucide-react';
 import axiosInstance from '../../utils/axios';
+import notificationService from '../../services/notificationService';
 import { performLogout } from '../../utils/authSession';
 
 const getLandlordNotificationRoute = (notification) => {
@@ -25,7 +26,7 @@ const LandlordHeader = ({ onMenuClick }) => {
 
   const fetchNotifications = async () => {
     try {
-      const data = await axiosInstance.get('/notifications');
+      const data = await notificationService.getNotifications();
       const list = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
       setNotifications(list);
     } catch (err) {
@@ -51,7 +52,7 @@ const LandlordHeader = ({ onMenuClick }) => {
 
   const handleMarkAsRead = async (id) => {
     try {
-      await axiosInstance.put(`/notifications/${id}/read`);
+      await notificationService.markAsRead(id);
       fetchNotifications();
     } catch (err) {
       console.error(err);
@@ -71,7 +72,7 @@ const LandlordHeader = ({ onMenuClick }) => {
 
   const handleMarkAllRead = async () => {
     try {
-      await axiosInstance.put('/notifications/read-all');
+      await notificationService.markAllAsRead();
       fetchNotifications();
     } catch (err) {
       console.error(err);

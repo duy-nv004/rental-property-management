@@ -3,7 +3,9 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Table, Select, InputNumber, Button, Space, message, Modal, Tag, Alert, Card, Upload, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
 import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import buildingService from '../../services/buildingService';
+import invoiceService from '../../services/invoiceService';
+import aiService from '../../services/aiService';
 import PageHeader from '../../components/admin/PageHeader';
 import { computeMeterUsage, buildMeterSyncPayload } from '../../utils/contracts';
 import { getLatestReading as getLatestReadingUtil, computeUsageAnomaly } from '../../utils/utilityAnomaly';
@@ -40,8 +42,8 @@ const UtilityManagement = () => {
     if (!isSilent) setLoading(true);
     try {
       const [buildingsData, roomsData] = await Promise.all([
-        axiosInstance.get('/manage/buildings'),
-        axiosInstance.get('/manage/rooms')
+        buildingService.getBuildings(),
+        buildingService.getRooms()
       ]);
       setBuildings(buildingsData);
       setRooms(roomsData);
@@ -116,9 +118,7 @@ const UtilityManagement = () => {
     formData.append('meterImage', file);
 
     try {
-      const res = await axiosInstance.post('/ai/read-meter', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const res = await aiService.readMeter(formData);
       if (res && res.readingValue !== undefined) {
         const val = res.readingValue;
         handleInputChange(roomId, type, val);
@@ -156,13 +156,12 @@ const UtilityManagement = () => {
     setSavingRoomId(room.id);
     try {
       // B1: Ghi số điện nước (kèm cờ thay đồng hồ nếu có - T2.4)
-      await axiosInstance.post(
-        '/manage/meter-readings/sync',
+      await buildingService.syncMeterReadings(
         buildMeterSyncPayload(room.id, input, currentPeriod)
       );
 
       // B2: Tạo hóa đơn tháng
-      const response = await axiosInstance.post('/invoices/generate', {
+      const response = await invoiceService.generateInvoice({
         roomId: room.id,
         month: currentMonth,
         year: currentYear
@@ -237,11 +236,10 @@ const UtilityManagement = () => {
     for (const room of roomsToProcess) {
       const input = readingsInput[room.id];
       try {
-        await axiosInstance.post(
-          '/manage/meter-readings/sync',
+        await buildingService.syncMeterReadings(
           buildMeterSyncPayload(room.id, input, currentPeriod)
         );
-        await axiosInstance.post('/invoices/generate', {
+        await invoiceService.generateInvoice({
           roomId: room.id,
           month: currentMonth,
           year: currentYear
@@ -289,7 +287,7 @@ const UtilityManagement = () => {
     }
     setBulkInvoiceLoading(true);
     try {
-      const res = await axiosInstance.post('/invoices/generate-bulk', {
+      const res = await invoiceService.generateBulkInvoices({
         buildingId: selectedBuildingId,
         month: currentMonth,
         year: currentYear,
@@ -583,7 +581,7 @@ const UtilityManagement = () => {
                 <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
                   {bulkInvoiceSummary.created.map((item) => (
                     <div key={item.invoiceId || item.roomId} style={{ fontSize: 13, color: '#0f172a', padding: '6px 10px', background: '#f0fdf4', borderRadius: 6 }}>
-                      Phòng {item.roomNumber || item.roomId} — {formatVND(item.total)}
+                      Phòng {item.roomNumber || item.roomId} — {formatVND(item.totalAmount ?? item.total)}
                     </div>
                   ))}
                 </div>
@@ -608,8 +606,8 @@ const UtilityManagement = () => {
                 <div style={{ fontWeight: 600, marginBottom: 6, color: '#b91c1c' }}>Phòng lỗi</div>
                 <div style={{ display: 'grid', gap: 6, maxHeight: 140, overflowY: 'auto' }}>
                   {bulkInvoiceSummary.failed.map((item) => (
-                    <div key={`${item.roomId}-${item.message}`} style={{ fontSize: 13, color: '#991b1b', padding: '6px 10px', background: '#fef2f2', borderRadius: 6 }}>
-                      Phòng {item.roomNumber || item.roomId}: {item.message}
+                    <div key={`${item.roomId}-${item.reason || item.message}`} style={{ fontSize: 13, color: '#991b1b', padding: '6px 10px', background: '#fef2f2', borderRadius: 6 }}>
+                      Phòng {item.roomNumber || item.roomId}: {item.reason || item.message || 'Lỗi không xác định'}
                     </div>
                   ))}
                 </div>

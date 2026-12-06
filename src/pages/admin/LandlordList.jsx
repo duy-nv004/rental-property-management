@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Row, Col, Card, Table, Tag, Button, Space, Select, Avatar, Tooltip, message, Modal, Form, Input, Checkbox, Radio, Grid } from 'antd';
+import { Row, Col, Card, Table, Tag, Button, Space, Select, Avatar, Tooltip, message, Modal, Form, Input, Checkbox, Radio, Grid, Tabs } from 'antd';
 import { Lock, Unlock, Users, CreditCard, BarChart2 } from 'lucide-react';
 import PropTypes from 'prop-types';
-import axiosInstance from '../../utils/axios';
+import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
 
@@ -12,6 +12,20 @@ const PLAN_OPTIONS = [
   { value: 'FREE', label: 'Free' },
   { value: 'BASIC', label: 'Basic' },
   { value: 'PRO', label: 'Pro' },
+];
+
+const UPGRADE_STATUS_MAP = {
+  pending: { color: 'gold', text: 'Chờ thanh toán' },
+  paid: { color: 'green', text: 'Đã thanh toán' },
+  expired: { color: 'default', text: 'Hết hạn' },
+  cancelled: { color: 'red', text: 'Đã hủy' },
+};
+
+const UPGRADE_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Chờ thanh toán' },
+  { value: 'paid', label: 'Đã thanh toán' },
+  { value: 'expired', label: 'Hết hạn' },
+  { value: 'cancelled', label: 'Đã hủy' },
 ];
 
 const PLAN_STYLES = {
@@ -73,11 +87,32 @@ const LandlordList = () => {
   const [statusFilter, setStatusFilter] = useState(undefined);
   const [statusForm] = Form.useForm();
   const isPhone = !Grid.useBreakpoint().md;
+  const [activeTab, setActiveTab] = useState('landlords');
+  const [upgradeRequests, setUpgradeRequests] = useState([]);
+  const [upgradeLoading, setUpgradeLoading] = useState(false);
+  const [upgradeTotal, setUpgradeTotal] = useState(0);
+  const [upgradePage, setUpgradePage] = useState(1);
+  const [upgradeStatusFilter, setUpgradeStatusFilter] = useState(undefined);
+
+  const fetchUpgradeRequests = useCallback(async (page = 1, status = upgradeStatusFilter) => {
+    setUpgradeLoading(true);
+    try {
+      const res = await adminService.getUpgradeRequests({ page, pageSize: 20, status });
+      setUpgradeRequests(Array.isArray(res?.items) ? res.items : []);
+      setUpgradeTotal(Number(res?.total || 0));
+      setUpgradePage(Number(res?.page || page));
+    } catch (err) {
+      console.error(err);
+      message.error('Không thể tải danh sách yêu cầu nâng cấp gói.');
+    } finally {
+      setUpgradeLoading(false);
+    }
+  }, [upgradeStatusFilter]);
 
   const fetchLandlords = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const res = await axiosInstance.get('/admin/landlords');
+      const res = await adminService.getLandlords();
       setLandlords(Array.isArray(res) ? res : []);
     } catch (err) {
       console.error(err);
@@ -137,7 +172,7 @@ const LandlordList = () => {
 
   const handlePlanChange = async (landlordId, newPlan, billingCycle) => {
     try {
-      const response = await axiosInstance.put(`/admin/landlords/${landlordId}/plan`, { plan: newPlan, billingCycle });
+      const response = await adminService.updateLandlordPlan(landlordId, { plan: newPlan, billingCycle });
       message.success(response.message || 'Đã cập nhật gói dịch vụ thành công!');
       fetchLandlords();
     } catch (err) {
@@ -160,7 +195,7 @@ const LandlordList = () => {
       : { status: 'locked', reason: values.reason.trim() };
     setActionLoading(record.id);
     try {
-      const response = await axiosInstance.put(`/admin/landlords/${record.id}/status`, body);
+      const response = await adminService.updateLandlordStatus(record.id, body);
       message.success(response.message || 'Đã cập nhật trạng thái tài khoản!');
       setStatusTarget(null);
       fetchLandlords();
@@ -319,6 +354,12 @@ const LandlordList = () => {
     },
   ];
 
+  useEffect(() => {
+    if (activeTab === 'upgrade-requests') {
+      fetchUpgradeRequests(1, upgradeStatusFilter);
+    }
+  }, [activeTab, upgradeStatusFilter, fetchUpgradeRequests]);
+
   // Summary stats (T3.4: chỉ đếm gói trả phí đang ACTIVE và chưa hết hạn)
   const totalPartners = landlords.length;
   const activeSubs = landlords.filter(
@@ -329,11 +370,83 @@ const LandlordList = () => {
     return acc + (match ? parseInt(match[1], 10) : 0);
   }, 0);
 
+  const upgradeColumns = [
+    {
+      title: 'Chủ nhà',
+      key: 'landlord',
+      render: (_, record) => (
+        <div>
+          <div style={{ fontWeight: 600, color: '#0F172A' }}>
+            {record.landlord?.name || `Chủ nhà #${record.landlordId}`}
+          </div>
+          {record.landlord?.email && (
+            <div style={{ fontSize: 12, color: '#64748B' }}>{record.landlord.email}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Gói & Chu kỳ',
+      key: 'planName',
+      render: (_, record) => (
+        <Space size={6}>
+          <Tag color={record.planName === 'pro' ? 'cyan' : 'blue'} style={{ fontWeight: 600 }}>
+            {String(record.planName || '').toUpperCase()}
+          </Tag>
+          <span style={{ fontSize: 12, color: '#475569' }}>
+            {record.billingCycle === 'annual' ? 'Theo năm' : 'Theo tháng'}
+          </span>
+        </Space>
+      ),
+    },
+    {
+      title: 'Số tiền',
+      dataIndex: 'amount',
+      key: 'amount',
+      render: (val) => (
+        <span style={{ fontWeight: 600, color: '#0F766E' }}>
+          {Number(val || 0).toLocaleString('vi-VN')} ₫
+        </span>
+      ),
+    },
+    {
+      title: 'Mã chuyển khoản',
+      key: 'transferCode',
+      render: (_, record) => (
+        <div>
+          <code style={{ fontSize: 12, background: '#F1F5F9', padding: '2px 6px', borderRadius: 4 }}>
+            {record.transferCode}
+          </code>
+          {record.transactionReference && (
+            <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+              GD: {record.transactionReference}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      key: 'status',
+      render: (status) => {
+        const meta = UPGRADE_STATUS_MAP[status] || { color: 'default', text: status };
+        return <Tag color={meta.color}>{meta.text}</Tag>;
+      },
+    },
+    {
+      title: 'Thời gian tạo',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      render: (val) => (val ? new Date(val).toLocaleString('vi-VN') : '—'),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
         title="Danh sách chủ nhà"
-        description="Giám sát đối tác vận hành và quản lý gói cước của từng chủ nhà."
+        description="Giám sát đối tác vận hành, quản lý gói cước và theo dõi yêu cầu nâng cấp."
       />
 
       <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
@@ -348,57 +461,112 @@ const LandlordList = () => {
         </Col>
       </Row>
 
-      {/* Thanh bộ lọc đáp ứng chuẩn UI/UX Pro Max */}
-      <ResponsiveFilterBar
-        search={{
-          placeholder: 'Tìm theo tên, email hoặc SĐT',
-          value: searchQuery,
-          onChange: (e) => setSearchQuery(e.target.value),
-          'data-testid': 'landlord-search-input'
-        }}
-        filters={[
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
           {
-            key: 'plan',
-            label: 'Gói cước',
-            placeholder: 'Lọc gói cước',
-            value: planFilter,
-            onChange: (v) => setPlanFilter(v ?? null),
-            options: PLAN_OPTIONS,
-            'data-testid': 'landlord-plan-filter',
-            width: 150
+            key: 'landlords',
+            label: <span data-testid="tab-landlords">Danh sách chủ nhà</span>,
+            children: (
+              <>
+                <ResponsiveFilterBar
+                  search={{
+                    placeholder: 'Tìm theo tên, email hoặc SĐT',
+                    value: searchQuery,
+                    onChange: (e) => setSearchQuery(e.target.value),
+                    'data-testid': 'landlord-search-input'
+                  }}
+                  filters={[
+                    {
+                      key: 'plan',
+                      label: 'Gói cước',
+                      placeholder: 'Lọc gói cước',
+                      value: planFilter,
+                      onChange: (v) => setPlanFilter(v ?? null),
+                      options: PLAN_OPTIONS,
+                      'data-testid': 'landlord-plan-filter',
+                      width: 150
+                    },
+                    {
+                      key: 'status',
+                      label: 'Trạng thái',
+                      placeholder: 'Lọc trạng thái',
+                      value: statusFilter,
+                      onChange: (v) => setStatusFilter(v ?? null),
+                      options: [
+                        { value: 'ACTIVE', label: 'Đang hoạt động' },
+                        { value: 'LOCKED', label: 'Bị khóa' },
+                      ],
+                      'data-testid': 'landlord-status-filter',
+                      width: 160
+                    }
+                  ]}
+                  onReset={() => {
+                    setSearchQuery('');
+                    setPlanFilter(null);
+                    setStatusFilter(null);
+                  }}
+                />
+
+                <Card styles={{ body: { padding: 0 } }}>
+                  <Table
+                    dataSource={filteredLandlords}
+                    columns={columns}
+                    loading={loading}
+                    pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `Tổng ${total} chủ nhà` }}
+                    rowKey="id"
+                    size="middle"
+                    scroll={{ x: 'max-content' }}
+                  />
+                </Card>
+              </>
+            ),
           },
           {
-            key: 'status',
-            label: 'Trạng thái',
-            placeholder: 'Lọc trạng thái',
-            value: statusFilter,
-            onChange: (v) => setStatusFilter(v ?? null),
-            options: [
-              { value: 'ACTIVE', label: 'Đang hoạt động' },
-              { value: 'LOCKED', label: 'Bị khóa' },
-            ],
-            'data-testid': 'landlord-status-filter',
-            width: 160
-          }
-        ]}
-        onReset={() => {
-          setSearchQuery('');
-          setPlanFilter(null);
-          setStatusFilter(null);
-        }}
-      />
+            key: 'upgrade-requests',
+            label: <span data-testid="tab-upgrade-requests">Yêu cầu nâng cấp gói</span>,
+            children: (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
+                  <Select
+                    allowClear
+                    placeholder="Lọc trạng thái yêu cầu"
+                    value={upgradeStatusFilter}
+                    onChange={(v) => setUpgradeStatusFilter(v ?? undefined)}
+                    options={UPGRADE_STATUS_OPTIONS}
+                    style={{ width: 220 }}
+                    data-testid="upgrade-status-filter"
+                  />
+                  <Button onClick={() => fetchUpgradeRequests(upgradePage, upgradeStatusFilter)} loading={upgradeLoading}>
+                    Làm mới
+                  </Button>
+                </div>
 
-      <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          dataSource={filteredLandlords}
-          columns={columns}
-          loading={loading}
-          pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `Tổng ${total} chủ nhà` }}
-          rowKey="id"
-          size="middle"
-          scroll={{ x: 'max-content' }}
-        />
-      </Card>
+                <Card styles={{ body: { padding: 0 } }}>
+                  <Table
+                    data-testid="upgrade-requests-table"
+                    dataSource={upgradeRequests}
+                    columns={upgradeColumns}
+                    loading={upgradeLoading}
+                    rowKey="id"
+                    size="middle"
+                    scroll={{ x: 'max-content' }}
+                    pagination={{
+                      current: upgradePage,
+                      pageSize: 20,
+                      total: upgradeTotal,
+                      showSizeChanger: false,
+                      showTotal: (total) => `Tổng ${total} yêu cầu`,
+                      onChange: (p) => fetchUpgradeRequests(p, upgradeStatusFilter),
+                    }}
+                  />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
 
       <Modal
         open={!!statusTarget}

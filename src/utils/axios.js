@@ -89,6 +89,7 @@ axiosInstance.interceptors.response.use(
         // Lưu Access Token mới vào LocalStorage
         localStorage.setItem('accessToken', newAccessToken);
         axiosInstance.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
+        window.dispatchEvent(new CustomEvent('auth:session-changed'));
 
         // Giải phóng toàn bộ các request đang chờ trong queue
         refreshQueue.resolveAll(newAccessToken);

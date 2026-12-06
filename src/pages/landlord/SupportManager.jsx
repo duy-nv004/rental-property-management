@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Table, Tag, Card, Button, Space, message, Modal, Form, Input, InputNumber, Image, Select, Grid, Tooltip, Radio } from 'antd';
 import { Wrench, CheckCircle2, Play, User, DollarSign } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import buildingService from '../../services/buildingService';
 import { sortSupportRequests, filterSupportRequests } from '../../utils/supportRequests';
 import PageHeader from '../../components/admin/PageHeader';
 import { CATEGORY_LABELS } from '../tenant/Support';
@@ -62,7 +62,7 @@ const SupportManager = () => {
   const fetchRequests = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const data = await axiosInstance.get('/manage/support-requests');
+      const data = await buildingService.getSupportRequests();
       setRequests(Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []));
     } catch (err) {
       console.error('Error fetching support requests:', err);
@@ -98,7 +98,7 @@ const SupportManager = () => {
   const handleUpdateStatus = async (id, status, extra = {}) => {
     setActionId(id);
     try {
-      await axiosInstance.put(`/manage/support-requests/${id}`, { status, ...extra });
+      await buildingService.updateSupportRequestStatus(id, { status, ...extra });
       message.success('Cập nhật trạng thái sự cố thành công!');
       fetchRequests();
     } catch (err) {

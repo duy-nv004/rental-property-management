@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Card, Table, Select, DatePicker, Input, Tabs, Tag, message, Grid } from 'antd';
 import { ShieldOff, ShieldCheck, RefreshCw, AlertCircle } from 'lucide-react';
 import PropTypes from 'prop-types';
-import axiosInstance from '../../utils/axios';
+import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
 
@@ -94,7 +94,7 @@ const ActivityLogs = () => {
   const fetchLogs = useCallback(async (p = 1, size = 20, f = {}, isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const res = await axiosInstance.get('/admin/logs', { params: { page: p, pageSize: size, ...f } });
+      const res = await adminService.getLogs({ page: p, pageSize: size, ...f });
       setLogs(res.items || []);
       setTotal(res.total || 0);
     } catch (err) {
@@ -108,9 +108,9 @@ const ActivityLogs = () => {
   const fetchSePayEvents = useCallback(async (p = 1, size = 20, f = {}, isSilent = false) => {
     if (!isSilent) setSepayLoading(true);
     try {
-      const res = await axiosInstance.get('/admin/sepay-events', { params: { page: p, pageSize: size, ...f } });
+      const res = await adminService.getSePayEvents({ page: p, pageSize: size, ...f });
       setSepayEvents(res.items || []);
-      setTotal(res.total || 0);
+      setSepayTotal(res.total || 0);
     } catch (err) {
       console.error(err);
       if (!isSilent) message.error('Lỗi hệ thống khi tải danh sách đối soát SePay!');

@@ -59,27 +59,49 @@ describe('exportReport utilities', () => {
     assert.match(csv, /3450000/);
   });
 
-  it('buildPrintableContractHtml render đầy đủ thông tin hợp đồng, chữ ký và escape XSS', () => {
+  it('buildPrintableContractHtml render đầy đủ thông tin hợp đồng, các điều khoản, bàn giao, chữ ký và escape XSS', () => {
     const html = buildPrintableContractHtml({
       id: 42,
       startDate: '2026-01-01',
       endDate: '2026-12-31',
+      numTenants: 2,
       rentPrice: 3500000,
       deposit: 3500000,
       electricityPrice: 3500,
+      initialElectricity: 120,
       waterPrice: 20000,
+      initialWater: 15,
       internetPrice: 100000,
       cleaningPrice: 50000,
       paymentDay: 5,
+      landlordName: 'Trần Chủ Nhà',
+      landlordPhone: '0911222333',
+      landlordCccd: '001088000111',
+      landlordHometown: 'Hà Nội',
+      landlordAddress: '123 Lê Lợi',
       tenantName: '<script>alert(1)</script>An',
       tenantPhone: '0901234567',
       tenantCccd: '079099000123',
+      tenantDob: '01/01/2000',
+      tenantHometown: 'TP.HCM',
+      inventory: JSON.stringify([{ name: 'Điều hòa', quantity: 1, status: 'Mới' }]),
       room: { roomNumber: '205', building: { name: 'Sunrise', address: '123 Lê Lợi' } },
       landlordSignature: 'data:image/png;base64,AAA',
+      landlordSignedAt: '2026-01-01',
       tenantSignature: 'data:image/png;base64,BBB',
+      tenantSignedAt: '2026-01-02',
     });
 
-    assert.match(html, /HỢP ĐỒNG THUÊ PHÒNG/);
+    assert.match(html, /CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM/);
+    assert.match(html, /HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ/);
+    assert.match(html, /BÊN A: BÊN CHO THUÊ/);
+    assert.match(html, /Trần Chủ Nhà/);
+    assert.match(html, /BÊN B: BÊN THUÊ/);
+    assert.match(html, /ĐIỀU 1: ĐỐI TƯỢNG CỦA HỢP ĐỒNG/);
+    assert.match(html, /ĐIỀU 2: GIÁ THUÊ VÀ PHƯƠNG THỨC THANH TOÁN/);
+    assert.match(html, /ĐIỀU 3: DANH SÁCH ĐỒ DÙNG VÀ THIẾT BỊ BÊN A BÀN GIAO/);
+    assert.match(html, /Điều hòa/);
+    assert.match(html, /ĐIỀU 4: NỘI QUY VÀ CAM KẾT CHUNG/);
     assert.match(html, /205/);
     assert.match(html, /Sunrise/);
     assert.ok(!html.includes('<script>alert(1)</script>'), 'Phải escape HTML để chống XSS');

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Card, Table, Button, Space, Popconfirm, Modal, Input, message, Grid } from 'antd';
 import { Clock, CheckCircle2, XCircle, Inbox } from 'lucide-react';
 import PropTypes from 'prop-types';
-import axiosInstance from '../../utils/axios';
+import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 
 // ─── Sub-components ──────────────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ const TicketManager = () => {
   const fetchTickets = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const res = await axiosInstance.get('/admin/tickets');
+      const res = await adminService.getTickets();
       setTickets(res);
     } catch (err) {
       console.error(err);
@@ -105,7 +105,7 @@ const TicketManager = () => {
     setActionLoading(ticketId);
     try {
       const body = status === 'rejected' ? { status, reason } : { status };
-      const response = await axiosInstance.put(`/admin/tickets/${ticketId}/resolve`, body);
+      const response = await adminService.resolveTicket(ticketId, body);
       const actionText = status === 'resolved' ? 'phê duyệt và mở khóa' : 'từ chối';
       message.success(response.message || `Đã ${actionText} khiếu nại thành công!`);
       fetchTickets();

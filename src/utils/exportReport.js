@@ -128,7 +128,21 @@ export const downloadCsvFile = (csvContent, filename) => {
   URL.revokeObjectURL(url);
 };
 
+const parseContractInventory = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
 const PRINT_STYLES = `
+  @page { size: A4; margin: 18mm 20mm; }
   body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 28px; line-height: 1.55; font-size: 13px; }
   h1 { text-align: center; font-size: 20px; margin: 0 0 4px; text-transform: uppercase; }
   .subtitle { text-align: center; color: #475569; margin-bottom: 20px; font-size: 12px; }
@@ -138,75 +152,201 @@ const PRINT_STYLES = `
   th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
   th { background: #f8fafc; font-weight: 600; }
   .right { text-align: right; }
+  .center { text-align: center; }
   .total-row { font-weight: 700; background: #f1f5f9; }
   .signatures { display: flex; justify-content: space-between; margin-top: 32px; gap: 24px; }
   .sig-box { flex: 1; text-align: center; }
   .sig-box img { max-height: 80px; margin-top: 8px; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 600; font-size: 12px; background: #e2e8f0; }
-  @media print { body { margin: 12mm; } }
+
+  /* Chuẩn văn bản hợp đồng tiếng Việt (A4) */
+  body.contract-doc {
+    font-family: 'Times New Roman', Times, serif;
+    font-size: 14px;
+    line-height: 1.7;
+    color: #0f172a;
+    margin: 0;
+  }
+  .contract-national { text-align: center; margin-bottom: 16px; }
+  .contract-national-line { width: 180px; margin: 6px auto 0; border-bottom: 1.5px solid #0f172a; }
+  .contract-heading { text-align: center; margin-bottom: 18px; }
+  .contract-heading h1 { font-size: 19px; font-weight: 700; margin: 0 0 4px; }
+  .contract-basis { font-style: italic; color: #475569; font-size: 13px; }
+  .contract-meta { font-size: 12px; color: #64748b; margin-top: 4px; }
+  .contract-section { margin-bottom: 14px; break-inside: avoid; }
+  .contract-section-title { font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+  .contract-indent { padding-left: 16px; }
+  .contract-page-break { page-break-before: always; break-before: page; }
+  .contract-signs {
+    display: flex; justify-content: space-between; gap: 24px;
+    margin-top: 28px; padding-top: 16px; border-top: 1px dashed #cbd5e1;
+    break-inside: avoid;
+  }
+  .contract-sign { width: 46%; text-align: center; }
+  .contract-sign-hint { color: #64748b; font-size: 12.5px; }
+  .contract-sign-slot { margin: 10px 0; min-height: 70px; }
+  .contract-sign-img { max-height: 76px; object-fit: contain; }
+  .contract-sign-wait { margin: 22px 0; font-size: 13px; font-style: italic; color: #b45309; }
+  @media print { body { margin: 12mm; } body.contract-doc { margin: 0; } }
 `;
 
 /**
- * Tạo HTML chuẩn A4 để in / xuất PDF Hợp đồng thuê phòng.
+ * Tạo HTML chuẩn A4 để in / xuất PDF Hợp đồng thuê phòng đầy đủ các điều khoản.
  */
 export const buildPrintableContractHtml = (contract = {}) => {
   const roomNumber = escapeHtml(contract.room?.roomNumber || contract.roomNumber || '—');
-  const buildingName = escapeHtml(contract.room?.building?.name || '—');
-  const buildingAddress = escapeHtml(contract.room?.building?.address || '—');
-  const tenantName = escapeHtml(contract.tenant?.name || contract.tenantName || '—');
-  const tenantPhone = escapeHtml(contract.tenant?.phone || contract.tenantPhone || '—');
-  const tenantCccd = escapeHtml(contract.tenant?.cccd || contract.tenantCccd || '—');
-  const landlordName = escapeHtml(contract.landlord?.name || 'Bên cho thuê');
+  const buildingName = escapeHtml(contract.room?.building?.name || contract.building?.name || '—');
+  const buildingAddress = escapeHtml(
+    contract.landlordAddress || contract.room?.building?.address || contract.building?.address || '—'
+  );
 
-  const safeImg = (src) =>
-    typeof src === 'string' && src.startsWith('data:image/')
-      ? `<img src="${escapeHtml(src)}" alt="Chữ ký" />`
-      : '<div style="height:60px;color:#94a3b8;">(Chưa ký)</div>';
+  const landlordName = escapeHtml(
+    contract.landlordName || contract.room?.building?.landlord?.name || contract.landlord?.name || 'Bên cho thuê'
+  );
+  const landlordPhone = escapeHtml(
+    contract.landlordPhone || contract.room?.building?.landlord?.phone || contract.landlord?.phone || 'N/A'
+  );
+  const landlordCccd = escapeHtml(contract.landlordCccd || 'Chưa cung cấp');
+  const landlordHometown = escapeHtml(contract.landlordHometown || 'N/A');
+
+  const tenantName = escapeHtml(contract.tenantName || contract.tenant?.name || '—');
+  const tenantPhone = escapeHtml(contract.tenantPhone || contract.tenant?.phone || '—');
+  const tenantCccd = escapeHtml(contract.tenantCccd || contract.tenant?.cccd || 'Chưa cung cấp');
+  const tenantDob = contract.tenantDob ? ` - Ngày sinh: ${escapeHtml(contract.tenantDob)}` : '';
+  const tenantHometown = escapeHtml(contract.tenantHometown || 'N/A');
+
+  const startDt = contract.startDate ? new Date(contract.startDate) : null;
+  const hasValidStart = startDt && !Number.isNaN(startDt.getTime());
+  const dayStr = hasValidStart ? startDt.getDate() : '...';
+  const monthStr = hasValidStart ? startDt.getMonth() + 1 : '...';
+  const yearStr = hasValidStart ? startDt.getFullYear() : '...';
+
+  const rentPrice = contract.rentPrice ?? contract.room?.price ?? 0;
+  const inventoryItems = parseContractInventory(contract.inventory);
+
+  const inventoryHtml = inventoryItems.length > 0
+    ? `<table>
+        <thead>
+          <tr>
+            <th class="center" style="width:48px;">STT</th>
+            <th>Tên loại thiết bị</th>
+            <th class="center" style="width:90px;">Số lượng</th>
+            <th>Tình trạng bàn giao</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${inventoryItems.map((item, idx) => `
+            <tr>
+              <td class="center">${idx + 1}</td>
+              <td>${escapeHtml(item?.name || '—')}</td>
+              <td class="center">${escapeHtml(item?.quantity ?? 1)}</td>
+              <td>${escapeHtml(item?.status || 'Tốt')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`
+    : '<div>Không bàn giao thiết bị đặc biệt nào kèm theo.</div>';
+
+  const terminationHtml = contract.status === 'terminated'
+    ? `<div class="contract-section">
+        <div class="contract-section-title">BIÊN BẢN THANH LÝ</div>
+        <div>- Ngày thanh lý: ${formatDate(contract.terminatedAt)}</div>
+        <div>- Ghi chú: ${escapeHtml(contract.terminationNote || 'Hợp đồng đã hoàn tất thủ tục trả phòng và thanh lý.')}</div>
+      </div>`
+    : '';
+
+  const renderSignature = (sig, signedAt, fallbackHtml) => {
+    if (typeof sig === 'string' && sig.startsWith('data:image/')) {
+      const dateText = signedAt ? `<div class="contract-sign-hint">Ký ngày: ${formatDate(signedAt)}</div>` : '';
+      return `<div class="contract-sign-slot"><img src="${escapeHtml(sig)}" alt="Chữ ký" class="contract-sign-img" />${dateText}</div>`;
+    }
+    return fallbackHtml;
+  };
 
   return `<!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8" /><title>Hợp đồng thuê phòng #${escapeHtml(contract.id || '')}</title><style>${PRINT_STYLES}</style></head>
-<body>
-  <h1>HỢP ĐỒNG THUÊ PHÒNG</h1>
-  <div class="subtitle">Mã hợp đồng: #${escapeHtml(contract.id || '—')} • Ngày xuất bản: ${formatDate(new Date())}</div>
-
-  <div class="section">
-    <div class="section-title">1. Thông tin phòng & thời hạn</div>
-    <table>
-      <tr><th>Tòa nhà</th><td>${buildingName}</td><th>Phòng số</th><td>${roomNumber}</td></tr>
-      <tr><th>Địa chỉ</th><td colspan="3">${buildingAddress}</td></tr>
-      <tr><th>Ngày bắt đầu</th><td>${formatDate(contract.startDate)}</td><th>Ngày kết thúc</th><td>${formatDate(contract.endDate)}</td></tr>
-    </table>
+<head><meta charset="utf-8" /><title>HỢP ĐỒNG THUÊ PHÒNG #${escapeHtml(contract.id || '')}</title><style>${PRINT_STYLES}</style></head>
+<body class="contract-doc">
+  <div class="contract-national">
+    <strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br />
+    <strong>Độc lập - Tự do - Hạnh phúc</strong>
+    <div class="contract-national-line"></div>
   </div>
 
-  <div class="section">
-    <div class="section-title">2. Thông tin bên thuê</div>
-    <table>
-      <tr><th>Họ và tên</th><td>${tenantName}</td><th>Số điện thoại</th><td>${tenantPhone}</td></tr>
-      <tr><th>Số CCCD</th><td colspan="3">${tenantCccd}</td></tr>
-    </table>
+  <div class="contract-heading">
+    <h1>HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ</h1>
+    <div class="contract-basis">Căn cứ Bộ luật Dân sự nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.</div>
+    <div class="contract-meta">Mã hợp đồng: #${escapeHtml(contract.id || '—')} • Ngày xuất bản: ${formatDate(new Date())}</div>
   </div>
 
-  <div class="section">
-    <div class="section-title">3. Chi phí & điều khoản thanh toán</div>
-    <table>
-      <tr><th>Tiền thuê phòng/tháng</th><td class="right">${formatVND(contract.rentPrice)}</td><th>Tiền đặt cọc</th><td class="right">${formatVND(contract.deposit)}</td></tr>
-      <tr><th>Đơn giá điện</th><td class="right">${formatVND(contract.electricityPrice)} / kWh</td><th>Đơn giá nước</th><td class="right">${formatVND(contract.waterPrice)} / m³</td></tr>
-      <tr><th>Phí Internet</th><td class="right">${formatVND(contract.internetPrice)}</td><th>Phí vệ sinh</th><td class="right">${formatVND(contract.cleaningPrice)} / người</td></tr>
-      <tr><th>Ngày đóng tiền hàng tháng</th><td colspan="3">Ngày ${escapeHtml(contract.paymentDay || 5)} hàng tháng</td></tr>
-    </table>
+  <p>Hôm nay, ngày ${dayStr} tháng ${monthStr} năm ${yearStr}, chúng tôi gồm có:</p>
+
+  <div class="contract-section">
+    <div class="contract-section-title">BÊN A: BÊN CHO THUÊ (PHÒNG TRỌ)</div>
+    <div>- Họ và Tên: <strong>${landlordName}</strong></div>
+    <div>- Điện thoại: ${landlordPhone}</div>
+    <div>- CCCD số: ${landlordCccd}</div>
+    <div>- HK thường trú: ${landlordHometown}</div>
+    <div>- Địa chỉ bàn giao phòng thuê: ${buildingAddress}</div>
   </div>
 
-  <div class="signatures">
-    <div class="sig-box">
-      <div><b>ĐẠI DIỆN BÊN CHO THUÊ</b></div>
-      <div>${landlordName}</div>
-      ${safeImg(contract.landlordSignature)}
+  <div class="contract-section">
+    <div class="contract-section-title">BÊN B: BÊN THUÊ (PHÒNG TRỌ)</div>
+    <div>- Họ và Tên: <strong>${tenantName}</strong></div>
+    <div>- Điện thoại: ${tenantPhone}</div>
+    <div>- CCCD số: ${tenantCccd}${tenantDob}</div>
+    <div>- HK thường trú: ${tenantHometown}</div>
+  </div>
+
+  <div class="contract-section">
+    <div class="contract-section-title">ĐIỀU 1: ĐỐI TƯỢNG CỦA HỢP ĐỒNG</div>
+    <div>Bên A đồng ý cho bên B thuê phòng trọ số <strong>${roomNumber}</strong> thuộc tòa nhà <strong>${buildingName}</strong>.</div>
+    <div>- Thời hạn thuê phòng tính từ ngày <strong>${formatDate(contract.startDate)}</strong> đến ngày <strong>${formatDate(contract.endDate)}</strong>.</div>
+    <div>- Mục đích thuê để lưu trú sinh hoạt với số lượng người ở thực tế là: ${escapeHtml(contract.numTenants || 1)} người.</div>
+  </div>
+
+  <div class="contract-section">
+    <div class="contract-section-title">ĐIỀU 2: GIÁ THUÊ VÀ PHƯƠNG THỨC THANH TOÁN</div>
+    <div>- Hai bên nhất trí giá thuê phòng trọ là: <strong>${formatVND(rentPrice)} / tháng</strong>.</div>
+    <div>- Tiền đặt cọc phòng: <strong>${formatVND(contract.deposit)}</strong> (Được hoàn trả lại đầy đủ khi kết thúc hợp đồng theo quy định).</div>
+    <div>- Đơn giá dịch vụ tiện ích áp dụng:</div>
+    <div class="contract-indent">
+      + Tiền điện: ${formatVND(contract.electricityPrice)} / kWh (Chỉ số đầu: ${escapeHtml(contract.initialElectricity || 0)} kWh)<br />
+      + Tiền nước: ${formatVND(contract.waterPrice)} / m³ (Chỉ số đầu: ${escapeHtml(contract.initialWater || 0)} m³)<br />
+      + Phí Internet: ${formatVND(contract.internetPrice)} / tháng<br />
+      + Phí vệ sinh dịch vụ: ${formatVND(contract.cleaningPrice)} / tháng
     </div>
-    <div class="sig-box">
-      <div><b>ĐẠI DIỆN BÊN THUÊ</b></div>
-      <div>${tenantName}</div>
-      ${safeImg(contract.tenantSignature)}
+    <div>- Kỳ thanh toán: Bên B có nghĩa vụ thanh toán đầy đủ tiền phòng trọ và dịch vụ vào ngày <strong>${escapeHtml(contract.paymentDay || 30)}</strong> hàng tháng.</div>
+  </div>
+
+  <div class="contract-section contract-page-break">
+    <div class="contract-section-title">ĐIỀU 3: DANH SÁCH ĐỒ DÙNG VÀ THIẾT BỊ BÊN A BÀN GIAO</div>
+    ${inventoryHtml}
+  </div>
+
+  <div class="contract-section">
+    <div class="contract-section-title">ĐIỀU 4: NỘI QUY VÀ CAM KẾT CHUNG</div>
+    <div>- Bên B có nghĩa vụ thanh toán tiền thuê phòng và các chi phí dịch vụ đúng hạn định.</div>
+    <div>- Giữ gìn vệ sinh chung, nếp sống văn minh đô thị, giữ gìn trật tự và hạn chế tiếng ồn sau 23:00.</div>
+    <div>- Tuân thủ nghiêm ngặt các quy định về an toàn phòng cháy chữa cháy (PCCC).</div>
+    <div>- Không tự ý đục phá, sửa chữa hoặc làm thay đổi kết cấu hiện trạng phòng khi chưa có sự đồng ý của Bên A.</div>
+    <div>- Thực hiện nghiêm túc việc khai báo tạm trú tạm vắng theo đúng quy định pháp luật.</div>
+  </div>
+
+  ${terminationHtml}
+
+  <div class="contract-signs">
+    <div class="contract-sign">
+      <div><strong>Đại diện Bên A</strong></div>
+      <div class="contract-sign-hint">(Ký và ghi rõ họ tên)</div>
+      ${renderSignature(contract.landlordSignature, contract.landlordSignedAt, '<div class="contract-sign-wait">(Chưa ký)</div>')}
+      <div><strong>${landlordName}</strong></div>
+    </div>
+    <div class="contract-sign">
+      <div><strong>Đại diện Bên B</strong></div>
+      <div class="contract-sign-hint">(Ký và ghi rõ họ tên)</div>
+      ${renderSignature(contract.tenantSignature, contract.tenantSignedAt, '<div class="contract-sign-wait">(Chờ người thuê ký xác nhận)</div>')}
+      <div><strong>${tenantName}</strong></div>
     </div>
   </div>
 </body>

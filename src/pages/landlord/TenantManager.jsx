@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Table, Tag, Avatar, Space, Card, Button, Modal, Form, Input, Select, message, Popconfirm, Tooltip, Grid } from 'antd';
-import { UserPlus, Trash2, Users, Edit2, Search } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import { UserPlus, Trash2, Users, Edit2, Search, KeyRound } from 'lucide-react';
+import authService from '../../services/authService';
+import buildingService from '../../services/buildingService';
 import PageHeader from '../../components/admin/PageHeader';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
 import { VN_PHONE_RULE } from '../../utils/formRules';
@@ -23,7 +24,7 @@ const TenantManager = () => {
   const fetchTenants = async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const data = await axiosInstance.get('/manage/tenants');
+      const data = await buildingService.getTenants();
       setTenants(data);
     } catch (err) {
       console.error('Error fetching tenants:', err);
@@ -59,7 +60,7 @@ const TenantManager = () => {
   const handleCreateTenant = async (values) => {
     setSubmitLoading(true);
     try {
-      await axiosInstance.post('/auth/create-tenant', {
+      await authService.createTenant({
         name: values.name,
         phone: values.phone,
         password: values.password
@@ -91,7 +92,7 @@ const TenantManager = () => {
     if (!editingTenant) return;
     setSubmitLoading(true);
     try {
-      await axiosInstance.put(`/manage/tenants/${editingTenant.id}`, {
+      await buildingService.updateTenant(editingTenant.id, {
         name: values.name,
         phone: values.phone,
         email: values.email || undefined
@@ -110,7 +111,7 @@ const TenantManager = () => {
 
   const handleDeleteTenant = async (id) => {
     try {
-      const response = await axiosInstance.delete(`/manage/tenants/${id}`);
+      const response = await buildingService.deleteTenant(id);
       message.success(response.message || 'Xóa tài khoản khách thuê thành công!');
       fetchTenants();
     } catch (err) {
@@ -122,12 +123,22 @@ const TenantManager = () => {
 
   const handleUnlockTenant = async (record) => {
     try {
-      const response = await axiosInstance.put(`/manage/tenants/${record.id}`, { status: 'active' });
+      const response = await buildingService.updateTenant(record.id, { status: 'active' });
       message.success(response?.message || 'Đã mở khóa tài khoản khách thuê!');
       fetchTenants();
     } catch (err) {
       console.error('Error unlocking tenant:', err);
       message.error(err.response?.data?.message || 'Không thể mở khóa khách thuê.');
+    }
+  };
+
+  const handleResetTenantPassword = async (record) => {
+    try {
+      const response = await buildingService.resetTenantPassword(record.id);
+      message.success(response?.message || `Đã đặt lại mật khẩu về mặc định (${response?.defaultPassword || '123456'})!`);
+    } catch (err) {
+      console.error('Error resetting tenant password:', err);
+      message.error(err.response?.data?.message || 'Không thể đặt lại mật khẩu khách thuê.');
     }
   };
 
@@ -231,7 +242,7 @@ const TenantManager = () => {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 110,
+      width: 145,
       fixed: 'right',
       render: (_, record) => (
         <Space size={4}>
@@ -243,6 +254,19 @@ const TenantManager = () => {
               onClick={() => handleOpenEditModal(record)}
             />
           </Tooltip>
+          <Popconfirm
+            title="Đặt lại mật khẩu mặc định (123456)?"
+            description="Mật khẩu sẽ được đặt lại về 123456 và đăng xuất các phiên cũ."
+            okText="Đặt lại"
+            cancelText="Hủy"
+            onConfirm={() => handleResetTenantPassword(record)}
+          >
+            <Button
+              type="text"
+              aria-label={`Đặt lại mật khẩu khách thuê ${record.name}`}
+              icon={<KeyRound size={15} color="#0F766E" />}
+            />
+          </Popconfirm>
           {record.status === 'locked' && (
             <Button size="small" aria-label={`Mở khóa khách thuê ${record.name}`} onClick={() => handleUnlockTenant(record)}>Mở khóa</Button>
           )}

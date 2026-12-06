@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { notification } from 'antd';
 import { playNotificationSound } from '../../utils/audioAlert';
 
@@ -16,6 +16,13 @@ const SSE_EVENT_HANDLERS = {
     title: 'Báo cáo sự cố mới 🚨',
     describe: (d) =>
       d.message || `Phòng ${d.roomNumber || ''} (${d.buildingName || ''}): "${d.description || ''}"`,
+  },
+  support_status_updated: {
+    level: 'info',
+    sound: true,
+    title: 'Cập nhật xử lý sự cố 🔧',
+    describe: (d) =>
+      d.message || `Yêu cầu sự cố #${d.requestId || ''} đã chuyển sang: ${d.statusLabel || d.status || ''}.`,
   },
   booking_created: {
     level: 'info',
@@ -77,8 +84,23 @@ const SSE_EVENT_HANDLERS = {
 };
 
 const RealtimeNotificationListener = () => {
+  const [token, setToken] = useState(
+    () => localStorage.getItem('accessToken') || localStorage.getItem('token') || ''
+  );
+
   useEffect(() => {
-    const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+    const syncToken = () => {
+      setToken(localStorage.getItem('accessToken') || localStorage.getItem('token') || '');
+    };
+    window.addEventListener('auth:session-changed', syncToken);
+    window.addEventListener('storage', syncToken);
+    return () => {
+      window.removeEventListener('auth:session-changed', syncToken);
+      window.removeEventListener('storage', syncToken);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!token) return;
 
     let eventSource;
@@ -118,7 +140,7 @@ const RealtimeNotificationListener = () => {
         eventSource.close();
       }
     };
-  }, []);
+  }, [token]);
 
   return null;
 };

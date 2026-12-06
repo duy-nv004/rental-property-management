@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Card, Form, Input, Button, message } from 'antd';
 import { Lock } from 'lucide-react';
-import axiosInstance from '../../utils/axios';
+import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
 
 const AdminProfile = () => {
@@ -11,7 +11,7 @@ const AdminProfile = () => {
   const handleChangePassword = async (values) => {
     setLoading(true);
     try {
-      const res = await axiosInstance.put('/auth/change-password', {
+      const res = await authService.changePassword({
         currentPassword: values.oldPassword,
         newPassword: values.newPassword,
       });

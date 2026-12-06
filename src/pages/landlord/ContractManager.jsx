@@ -4,12 +4,16 @@ import dayjs from 'dayjs';
 import { FileSignature, Plus, Eye, UploadCloud, Printer, UserPlus, RotateCcw, Trash2, Users, CalendarCheck } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import PageHeader from '../../components/admin/PageHeader';
-import axiosInstance from '../../utils/axios';
+import contractService from '../../services/contractService';
+import buildingService from '../../services/buildingService';
+import authService from '../../services/authService';
+import aiService from '../../services/aiService';
 import { filterContracts, parseInventory, buildTerminationPayload, canConfirmTermination } from '../../utils/contracts';
 import { buildPrintableContractHtml, openPrintDocument } from '../../utils/exportReport';
 
 import { useState, useEffect, useCallback } from 'react';
 import SignaturePadModal from '../../components/common/SignaturePadModal';
+import ContractA4Viewer from '../../components/contract/ContractA4Viewer';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
 import ContractRequestsDrawer from '../../components/landlord/contracts/ContractRequestsDrawer';
@@ -77,10 +81,10 @@ const ContractManager = () => {
     if (!isSilent) setLoading(true);
     try {
       const [contractsData, roomsData, tenantsData, buildingsData] = await Promise.all([
-        axiosInstance.get('/contracts'),
-        axiosInstance.get('/manage/rooms'),
-        axiosInstance.get('/manage/tenants'),
-        axiosInstance.get('/manage/buildings')
+        contractService.getContracts(),
+        buildingService.getRooms(),
+        buildingService.getTenants(),
+        buildingService.getBuildings()
       ]);
       const normalizedRooms = Array.isArray(roomsData) ? roomsData : [];
       setContracts(contractsData);
@@ -98,7 +102,7 @@ const ContractManager = () => {
 
   const fetchBookings = async () => {
     try {
-      const data = await axiosInstance.get('/manage/bookings');
+      const data = await buildingService.getBookings();
       setBookings(Array.isArray(data) ? data : []);
     } catch {
       setBookings([]);
@@ -141,7 +145,7 @@ const ContractManager = () => {
   const handleUpdateBookingStatus = async (bookingId, status, note) => {
     setBookingActionId(bookingId);
     try {
-      const res = await axiosInstance.put(`/manage/bookings/${bookingId}/status`, { status, note });
+      const res = await buildingService.updateBookingStatus(bookingId, { status, note });
       message.success(res?.message || 'Đã cập nhật trạng thái lịch hẹn / đặt cọc.');
       await Promise.all([fetchBookings(), fetchData(true)]);
     } catch (err) {
@@ -157,7 +161,7 @@ const ContractManager = () => {
   const [requestsOpen, setRequestsOpen] = useState(false);
   const fetchRequests = async () => {
     try {
-      const data = await axiosInstance.get('/contracts/requests');
+      const data = await contractService.getRequests();
       setRequests(Array.isArray(data) ? data : []);
     } catch {
       setRequests([]);
@@ -186,7 +190,7 @@ const ContractManager = () => {
   const handleRespondRequest = async (r, status, responseNote) => {
     try {
       const body = responseNote ? { status, responseNote } : { status };
-      const res = await axiosInstance.put(`/contracts/requests/${r.id}`, body);
+      const res = await contractService.respondRequest(r.id, body);
       message.success(res.message || 'Đã cập nhật yêu cầu');
       fetchRequests();
       if (status !== 'approved') return;
@@ -230,7 +234,7 @@ const ContractManager = () => {
   const loadLandlordInfo = async () => {
     const local = JSON.parse(localStorage.getItem('user')) || {};
     try {
-      const profile = await axiosInstance.get('/auth/profile');
+      const profile = await authService.getProfile();
       return profile?.id ? { ...local, ...profile } : local;
     } catch {
       return local;
@@ -339,9 +343,7 @@ const ContractManager = () => {
     }
 
     try {
-      const response = await axiosInstance.post('/ai/scan-cccd', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const response = await aiService.scanCccd(formData);
       const ocrResult = response;
       if (ocrResult && ocrResult.data) {
         const { name, dob, cccdNumber, hometown } = ocrResult.data;
@@ -371,7 +373,7 @@ const ContractManager = () => {
   const handleQuickCreateTenant = async (values) => {
     setQuickTenantLoading(true);
     try {
-      const response = await axiosInstance.post('/auth/create-tenant', {
+      const response = await authService.createTenant({
         name: values.name,
         phone: values.phone,
         password: values.password || '123456'
@@ -380,7 +382,7 @@ const ContractManager = () => {
       quickTenantForm.resetFields();
       setQuickTenantModalVisible(false);
       
-      const freshTenants = await axiosInstance.get('/manage/tenants');
+      const freshTenants = await buildingService.getTenants();
       setTenants(freshTenants);
       
       // authService.createTenant trả về { message, tenantId } — không có `user`
@@ -474,9 +476,7 @@ const ContractManager = () => {
       formData.append('cccdFront', values.cccdFront[0].originFileObj);
       formData.append('cccdBack', values.cccdBack[0].originFileObj);
       // axiosInstance mặc định ép Content-Type JSON, phải ghi đè để FormData không bị đổi sang JSON
-      await axiosInstance.post('/contracts/create', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      await contractService.createContract(formData);
       message.success('Khởi tạo hợp đồng thuê thành công! Hợp đồng đang chờ khách thuê đăng nhập ký xác nhận.');
       form.resetFields();
       setActiveBooking(null);
@@ -512,7 +512,7 @@ const ContractManager = () => {
   const handlePreviewSettlement = async () => {
     setSubmitLoading(true);
     try {
-      setSettlement(await axiosInstance.post(`/contracts/${terminateTarget.id}/settlement-preview`, terminationBody()));
+      setSettlement(await contractService.settlementPreview(terminateTarget.id, terminationBody()));
     } catch (err) {
       message.error(err.response?.data?.message || 'Không thể tính quyết toán.');
     } finally {
@@ -523,7 +523,7 @@ const ContractManager = () => {
   const handleTerminateContract = async () => {
     setSubmitLoading(true);
     try {
-      const response = await axiosInstance.post(`/contracts/${terminateTarget.id}/terminate`, terminationBody());
+      const response = await contractService.terminateContract(terminateTarget.id, terminationBody());
       message.success(response.message || 'Thanh lý hợp đồng thành công!');
       setTerminateTarget(null);
       fetchData();
@@ -542,7 +542,7 @@ const ContractManager = () => {
 
   const fetchOccupants = async (contractId) => {
     try {
-      setOccupants(await axiosInstance.get(`/contracts/${contractId}/occupants`));
+      setOccupants(await contractService.getOccupants(contractId));
     } catch (err) {
       setOccupants([]);
       message.error(err.response?.data?.message || 'Không thể tải danh sách người ở.');
@@ -557,9 +557,7 @@ const ContractManager = () => {
 
   const handleAddOccupant = async (values) => {
     try {
-      const res = await axiosInstance.post(`/contracts/${occupantTarget.id}/occupants`, occupantFormData(values), {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const res = await contractService.addOccupant(occupantTarget.id, occupantFormData(values));
       message.success(res.message || 'Đã thêm người ở cùng');
       occupantForm.resetFields();
       fetchOccupants(occupantTarget.id);
@@ -570,7 +568,7 @@ const ContractManager = () => {
 
   const handleUpdateOccupant = async (id, body) => {
     try {
-      const res = await axiosInstance.put(`/contracts/occupants/${id}`, body);
+      const res = await contractService.updateOccupant(id, body);
       message.success(res.message || 'Đã cập nhật người ở');
       fetchOccupants(occupantTarget.id);
     } catch (err) {
@@ -589,8 +587,7 @@ const ContractManager = () => {
     const names = files.filter(Boolean);
     if (!names.length) return message.info('Chưa có ảnh CCCD.');
     try {
-      const blobs = await Promise.all(names.map((f) =>
-        axiosInstance.get(`/contracts/${contractId}/cccd-images/${encodeURIComponent(f)}`, { responseType: 'blob' })));
+      const blobs = await Promise.all(names.map((f) => contractService.getCccdImageBlob(contractId, f)));
       setCccdPreview({ title, urls: blobs.map((b) => URL.createObjectURL(b)), isObjectUrl: true });
     } catch {
       message.error('Không tải được ảnh CCCD.');
@@ -605,7 +602,7 @@ const ContractManager = () => {
 
   const handleRemoveOccupant = async (id) => {
     try {
-      const res = await axiosInstance.delete(`/contracts/occupants/${id}`);
+      const res = await contractService.removeOccupant(id);
       message.success(res.message || 'Đã xóa người ở');
       fetchOccupants(occupantTarget.id);
     } catch (err) {
@@ -625,7 +622,7 @@ const ContractManager = () => {
     depositForm.resetFields();
     setDepositTarget(contract);
     try {
-      const records = await axiosInstance.get(`/deposits/contract/${contract.id}`);
+      const records = await contractService.getDeposits(contract.id);
       setDepositRecords(records);
       // Backend yêu cầu hoàn + khấu trừ = đúng số cọc đang giữ: điền sẵn hoàn toàn bộ.
       depositForm.setFieldsValue({ amount: heldTotal(records), deductAmount: 0 });
@@ -645,7 +642,7 @@ const ContractManager = () => {
         message.error(`Số tiền hoàn + khấu trừ phải bằng tiền cọc đang giữ (${formatVND(held)}).`);
         return;
       }
-      const response = await axiosInstance.post(`/deposits/contract/${depositTarget.id}/refund`, {
+      const response = await contractService.refundDeposit(depositTarget.id, {
         amount, deductAmount, note: values.note
       });
       message.success(response.message || 'Xử lý tiền cọc thành công.');
@@ -686,7 +683,7 @@ const ContractManager = () => {
   const handleRenewContract = async (values) => {
     setSubmitLoading(true);
     try {
-      const response = await axiosInstance.post(`/contracts/${renewTarget.id}/renew`, {
+      const response = await contractService.renewContract(renewTarget.id, {
         startDate: values.dates[0].format('YYYY-MM-DD'),
         endDate: values.dates[1].format('YYYY-MM-DD'),
         rentPrice: values.rentPrice,
@@ -705,7 +702,7 @@ const ContractManager = () => {
 
   const handleCancelContract = async (id) => {
     try {
-      const response = await axiosInstance.put(`/contracts/${id}/cancel`);
+      const response = await contractService.cancelContract(id);
       message.success(response.message || 'Hủy hợp đồng chờ thành công!');
       fetchData();
     } catch (err) {
@@ -802,7 +799,7 @@ const ContractManager = () => {
                 setDetailModalVisible(true);
                 if (record?.id && (record.landlordSignature === undefined || record.tenantSignature === undefined)) {
                   try {
-                    const detail = await axiosInstance.get(`/contracts/${record.id}`);
+                    const detail = await contractService.getContractDetail(record.id);
                     if (detail && !Array.isArray(detail) && Number(detail.id) === Number(record.id)) {
                       setSelectedContract((prev) => (prev && Number(prev.id) === Number(record.id) ? { ...prev, ...detail } : prev));
                     }
@@ -1245,7 +1242,13 @@ const ContractManager = () => {
               <div className="paper-inline">
                 <span>Mục đích thuê để lưu trú sinh hoạt với số lượng người ở thực tế là:</span>
                 <Form.Item name="numTenants" noStyle rules={[{ required: true, message: 'Nhập số người!' }]}>
-                  <InputNumber min={1} size="small" className="w-80" aria-label="Số người ở" />
+                  <InputNumber
+                    min={1}
+                    max={allRooms.find((r) => r.id === form.getFieldValue('roomId'))?.capacity || rooms.find((r) => r.id === form.getFieldValue('roomId'))?.capacity || 50}
+                    size="small"
+                    className="w-80"
+                    aria-label="Số người ở"
+                  />
                 </Form.Item>
                 <span>người.</span>
               </div>
@@ -1464,7 +1467,7 @@ const ContractManager = () => {
         title={<span className="modal-title"><FileSignature size={18} aria-hidden="true" /> Bản Hợp đồng thuê phòng trọ chi tiết</span>}
         open={detailModalVisible}
         onCancel={() => setDetailModalVisible(false)}
-        width={850}
+        width="min(920px, 96vw)"
         centered
         footer={[
           <Button key="close" onClick={() => setDetailModalVisible(false)}>
@@ -1476,121 +1479,12 @@ const ContractManager = () => {
         ]}
       >
         {selectedContract && (
-          <div className="printable-contract">
-
-            <div className="paper-national">
-              <strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br />
-              <strong>Độc lập - Tự do - Hạnh phúc</strong>
-              <div className="paper-national-line" />
-            </div>
-
-            <div className="paper-heading">
-              <h2 className="paper-title">HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ</h2>
-              <small className="paper-basis">Căn cứ Bộ luật Dân sự nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.</small>
-            </div>
-
-            <p>Hôm nay, ngày {new Date(selectedContract.startDate).getDate()} tháng {new Date(selectedContract.startDate).getMonth() + 1} năm {new Date(selectedContract.startDate).getFullYear()}, chúng tôi gồm có:</p>
-
-            <div className="paper-section">
-              <strong>BÊN A: BÊN CHO THUÊ (PHÒNG TRỌ)</strong><br />
-              - Họ và Tên: {selectedContract.landlordName || selectedContract.room?.building?.landlord?.name || 'N/A'}<br />
-              - Điện thoại: {selectedContract.landlordPhone || selectedContract.room?.building?.landlord?.phone || 'N/A'}<br />
-              - CCCD số: {selectedContract.landlordCccd || 'Chưa cung cấp'}<br />
-              - HK thường trú: {selectedContract.landlordHometown || 'N/A'}<br />
-              - Địa chỉ bàn giao phòng thuê: {selectedContract.landlordAddress || selectedContract.room?.building?.address || 'N/A'}
-            </div>
-
-            <div className="paper-section">
-              <strong>BÊN B: BÊN THUÊ (PHÒNG TRỌ)</strong><br />
-              - Họ và Tên: {selectedContract.tenantName || selectedContract.tenant?.name || 'N/A'}<br />
-              - Điện thoại: {selectedContract.tenantPhone || selectedContract.tenant?.phone || 'N/A'}<br />
-              - CCCD số: {selectedContract.tenantCccd || 'Chưa cung cấp'} {selectedContract.tenantDob && ` - Ngày sinh: ${selectedContract.tenantDob}`}<br />
-              - HK thường trú: {selectedContract.tenantHometown || 'N/A'}
-            </div>
-
-            <div className="paper-section">
-              <strong>ĐIỀU 1: ĐỐI TƯỢNG CỦA HỢP ĐỒNG</strong><br />
-              Bên A đồng ý cho bên B thuê phòng trọ số <strong>{selectedContract.room?.roomNumber}</strong> thuộc tòa nhà <strong>{selectedContract.room?.building?.name}</strong>.<br />
-              - Thời hạn thuê phòng là tính từ ngày {new Date(selectedContract.startDate).toLocaleDateString('vi-VN')} đến ngày {new Date(selectedContract.endDate).toLocaleDateString('vi-VN')}.<br />
-              - Mục đích thuê để lưu trú sinh hoạt với số lượng người ở thực tế là: {selectedContract.numTenants || 1} người.
-            </div>
-
-            <div className="paper-section">
-              <strong>ĐIỀU 2: GIÁ THUÊ VÀ PHƯƠNG THỨC THANH TOÁN</strong><br />
-              - Hai bên nhất trí giá thuê phòng trọ là: <strong>{formatVND(selectedContract.rentPrice ?? selectedContract.room?.price)} / tháng</strong>.<br />
-              - Tiền đặt cọc phòng: <strong>{formatVND(selectedContract.deposit)}</strong> (Được hoàn trả lại đầy đủ khi kết thúc hợp đồng theo quy định).<br />
-              - Đơn giá dịch vụ tiện ích áp dụng:<br />
-              &nbsp;&nbsp;+ Tiền điện: {formatVND(selectedContract.electricityPrice)} / kWh (Chỉ số đầu: {selectedContract.initialElectricity || 0} kWh)<br />
-              &nbsp;&nbsp;+ Tiền nước: {formatVND(selectedContract.waterPrice)} / m³ (Chỉ số đầu: {selectedContract.initialWater || 0} m³)<br />
-              &nbsp;&nbsp;+ Phí Internet: {formatVND(selectedContract.internetPrice)} / tháng<br />
-              &nbsp;&nbsp;+ Phí vệ sinh dịch vụ: {formatVND(selectedContract.cleaningPrice)} / tháng<br />
-              - Kỳ thanh toán: Bên B có nghĩa vụ thanh toán đầy đủ tiền phòng trọ và dịch vụ vào ngày {selectedContract.paymentDay || 30} hàng tháng.
-            </div>
-
-            <div className="paper-section">
-              <strong>ĐIỀU 3: DANH SÁCH ĐỒ DÙNG VÀ THIẾT BỊ BÊN A BÀN GIAO</strong><br />
-              {parseInventory(selectedContract.inventory).length > 0 ? (
-                <div className="scroll-x">
-                  <table className="inv-table">
-                    <thead>
-                      <tr>
-                        <th className="c col-stt">STT</th>
-                        <th>Tên loại thiết bị</th>
-                        <th className="c col-qty">Số lượng</th>
-                        <th>Tình trạng bàn giao</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {parseInventory(selectedContract.inventory).map((item, index) => (
-                        <tr key={index}>
-                          <td className="c">{index + 1}</td>
-                          <td>{item.name}</td>
-                          <td className="c">{item.quantity}</td>
-                          <td>{item.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <span>Không bàn giao thiết bị đặc biệt nào kèm theo.</span>
-              )}
-            </div>
-
-            {selectedContract.status === 'terminated' && (
-              <div className="paper-section">
-                <strong>BIÊN BẢN THANH LÝ</strong><br />
-                Ngày thanh lý: {selectedContract.terminatedAt ? new Date(selectedContract.terminatedAt).toLocaleDateString('vi-VN') : 'N/A'}<br />
-                Ghi chú: {selectedContract.terminationNote || 'Không có'}
-              </div>
-            )}
-
-            <div className="paper-signs">
-              <div className="paper-sign">
-                <strong>Đại diện Bên A</strong><br />
-                <small className="paper-sign-hint">(Ký và ghi rõ họ tên)</small>
-                {selectedContract.landlordSignature ? (
-                  <div className="paper-sign-slot">
-                    <img src={selectedContract.landlordSignature} alt="Chữ ký bên A" className="paper-sign-img" /><br />
-                    <small className="paper-sign-hint">Ký ngày: {selectedContract.landlordSignedAt ? new Date(selectedContract.landlordSignedAt).toLocaleDateString('vi-VN') : 'N/A'}</small>
-                  </div>
-                ) : <div className="paper-sign-gap" />}
-                <strong>{selectedContract.landlordName || selectedContract.room?.building?.landlord?.name || 'N/A'}</strong>
-              </div>
-              <div className="paper-sign">
-                <strong>Đại diện Bên B</strong><br />
-                <small className="paper-sign-hint">(Ký và ghi rõ họ tên)</small>
-                {selectedContract.tenantSignature ? (
-                  <div className="paper-sign-slot">
-                    <img src={selectedContract.tenantSignature} alt="Chữ ký bên B" className="paper-sign-img" /><br />
-                    <small className="paper-sign-hint">Ký ngày: {selectedContract.tenantSignedAt ? new Date(selectedContract.tenantSignedAt).toLocaleDateString('vi-VN') : 'N/A'}</small>
-                  </div>
-                ) : (
-                  <div className="paper-sign-wait">(Chờ người thuê ký xác nhận)</div>
-                )}
-                <strong>{selectedContract.tenantName || selectedContract.tenant?.name || 'N/A'}</strong>
-              </div>
-            </div>
+          <div className="a4-viewer-scroll">
+            <ContractA4Viewer
+              contract={selectedContract}
+              parseInventory={parseInventory}
+              formatVND={formatVND}
+            />
           </div>
         )}
       </Modal>
@@ -1755,7 +1649,7 @@ const ContractManager = () => {
         destroyOnHidden
       >
         <p className="cell-sub">
-          Khách ở tới hết kỳ thanh toán, không tính tiền phòng theo ngày. Nếu tháng trả phòng chưa có hóa đơn,
+          Tiền phòng tháng cuối được tính tròn tháng hoặc theo ngày tùy chính sách hợp đồng. Nếu tháng trả phòng chưa có hóa đơn,
           nhập chỉ số cuối để hệ thống xuất hóa đơn tháng cuối. Hoàn cọc = cọc − hóa đơn chưa trả − hư hỏng.
         </p>
         <Form form={terminateForm} layout="vertical" requiredMark={false} className="modal-form" onValuesChange={(changed, all) => { setAllowDebtChecked(Boolean(all.allowDebt)); if (!('allowDebt' in changed)) setSettlement(null); }}>

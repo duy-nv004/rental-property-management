@@ -3,7 +3,7 @@ import { Card, Button, Modal, Empty, Spin, Tag, Divider, Alert, message, Select 
 import dayjs from 'dayjs';
 import { CreditCard, Eye, Download, Printer } from 'lucide-react';
 import '../../styles/tenant.css';
-import axiosInstance from '../../utils/axios';
+import tenantService from '../../services/tenantService';
 import { buildPrintableInvoiceHtml, openPrintDocument } from '../../utils/exportReport';
 
 const METHOD_LABEL = {
@@ -23,7 +23,7 @@ const TenantInvoices = () => {
 
   const fetchInvoices = useCallback(async () => {
     try {
-      const data = await axiosInstance.get('/tenant/invoices');
+      const data = await tenantService.getInvoices();
       setInvoices(data);
     } catch (err) {
       console.error('Error fetching invoices:', err);
@@ -50,7 +50,7 @@ const TenantInvoices = () => {
     if (!pollingId) return undefined;
     const timer = setInterval(async () => {
       try {
-        const data = await axiosInstance.get('/tenant/invoices');
+        const data = await tenantService.getInvoices();
         setInvoices(data);
         if (data.find((inv) => inv.id === pollingId)?.isPaid) {
           setQrModalVisible(false);

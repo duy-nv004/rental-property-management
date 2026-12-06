@@ -7,10 +7,11 @@ import {
 import { 
   Plus, MapPin, Trash2, Building, Settings, Home, 
   User, AlertTriangle, Clock, CheckCircle2, ArrowRight, ArrowLeft, Edit2,
-  FileSignature, Zap, Users, Maximize2, RotateCcw, Wrench, Navigation, Image as ImageIcon
+  FileSignature, Zap, Users, Maximize2, RotateCcw, Wrench, Navigation, Image as ImageIcon, Lock
 } from 'lucide-react';
 import PageHeader from '../../components/admin/PageHeader';
-import axiosInstance from '../../utils/axios';
+import QuotaSelectionModal from '../../components/landlord/QuotaSelectionModal';
+import buildingService from '../../services/buildingService';
 import { vndFormatter, vndParser } from '../../utils/formRules';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -686,6 +687,8 @@ const BuildingManager = () => {
   const [editRoomFileList, setEditRoomFileList] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [submitLoading, setSubmitLoading] = useState(false);
+  const [quotaStatus, setQuotaStatus] = useState(null);
+  const [quotaModalOpen, setQuotaModalOpen] = useState(false);
 
   const [buildingForm] = Form.useForm();
   const [editBuildingForm] = Form.useForm();
@@ -702,13 +705,17 @@ const BuildingManager = () => {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [buildingsData, roomsData] = await Promise.all([
-        axiosInstance.get('/manage/buildings'),
-        axiosInstance.get('/manage/rooms')
+      const [buildingsData, roomsData, quotaData] = await Promise.all([
+        buildingService.getBuildings(),
+        buildingService.getRooms(),
+        buildingService.getQuotaStatus().catch(() => null),
       ]);
 
       setBuildings(buildingsData);
       setRooms(roomsData);
+      if (quotaData && typeof quotaData === 'object' && 'isOverQuota' in quotaData) {
+        setQuotaStatus(quotaData);
+      }
 
       // Cập nhật thông tin selectedBuilding nếu đang ở trong view xem phòng
       if (selectedBuildingIdRef.current) {
@@ -755,7 +762,7 @@ const BuildingManager = () => {
         latitude: hasCoords ? Number(values.latitude) : resolved.latitude,
         longitude: hasCoords ? Number(values.longitude) : resolved.longitude,
       };
-      const res = await axiosInstance.post('/manage/buildings', payload);
+      const res = await buildingService.createBuilding(payload);
       message.success('Đã thêm tòa nhà mới thành công!');
       buildingForm.resetFields();
       setBuildingModalVisible(false);
@@ -814,7 +821,7 @@ const BuildingManager = () => {
         latitude: hasCoords ? Number(values.latitude) : resolved.latitude,
         longitude: hasCoords ? Number(values.longitude) : resolved.longitude,
       };
-      const updated = await axiosInstance.put(`/manage/buildings/${editingBuilding.id}`, payload);
+      const updated = await buildingService.updateBuilding(editingBuilding.id, payload);
       message.success('Đã cập nhật vị trí & thông tin tòa nhà!');
       setEditBuildingModalVisible(false);
       await fetchData();
@@ -832,7 +839,7 @@ const BuildingManager = () => {
   // ─── XÓA TÒA NHÀ ─────────────────────────────────────────────────────────────
   const handleDeleteBuilding = async (id) => {
     try {
-      const response = await axiosInstance.delete(`/manage/buildings/${id}`);
+      const response = await buildingService.deleteBuilding(id);
       message.success(response.message || 'Xóa tòa nhà thành công!');
       if (selectedBuilding && selectedBuilding.id === id) {
         setSelectedBuilding(null);
@@ -867,7 +874,7 @@ const BuildingManager = () => {
     if (!serviceBuilding) return;
     setSubmitLoading(true);
     try {
-      await axiosInstance.put(`/manage/buildings/${serviceBuilding.id}/service`, values);
+      await buildingService.updateBuildingService(serviceBuilding.id, values);
       message.success('Đã cập nhật đơn giá dịch vụ tòa nhà!');
       setServiceModalVisible(false);
       fetchData();
@@ -902,11 +909,9 @@ const BuildingManager = () => {
         }
         formData.append('amenities', JSON.stringify(amenitiesVal));
         newFiles.slice(0, 5).forEach((file) => formData.append('roomImages', file));
-        await axiosInstance.post('/manage/rooms', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        await buildingService.createRoom(formData, true);
       } else {
-        await axiosInstance.post('/manage/rooms', {
+        await buildingService.createRoom({
           roomNumber: values.roomNumber,
           price: values.price,
           capacity: values.capacity,
@@ -988,9 +993,7 @@ const BuildingManager = () => {
           formData.append('status', values.status);
         }
         newFiles.slice(0, 5).forEach((file) => formData.append('roomImages', file));
-        await axiosInstance.put(`/manage/rooms/${selectedRoom.id}`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        await buildingService.updateRoom(selectedRoom.id, formData, true);
       } else {
         const payload = {
           roomNumber: values.roomNumber,
@@ -1006,7 +1009,7 @@ const BuildingManager = () => {
         if (!isRoomOccupiedOrReserved(selectedRoom) && values.status) {
           payload.status = values.status;
         }
-        await axiosInstance.put(`/manage/rooms/${selectedRoom.id}`, payload);
+        await buildingService.updateRoom(selectedRoom.id, payload);
       }
       message.success('Cập nhật thông tin phòng thành công!');
       setEditRoomModalVisible(false);
@@ -1023,7 +1026,7 @@ const BuildingManager = () => {
   // ─── XÓA PHÒNG ──────────────────────────────────────────────────────────────
   const handleDeleteRoom = async (roomId) => {
     try {
-      const response = await axiosInstance.delete(`/manage/rooms/${roomId}`);
+      const response = await buildingService.deleteRoom(roomId);
       message.success(response.message || 'Xóa phòng thành công!');
       fetchData();
       return true;
@@ -1159,6 +1162,47 @@ const BuildingManager = () => {
           }
         />
 
+        {quotaStatus?.isOverQuota && (
+          <Alert
+            data-testid="over-quota-banner"
+            type="warning"
+            showIcon
+            className="mb-5"
+            message={`Tài khoản đang ở gói ${String(quotaStatus.plan || 'free').toUpperCase()} và vượt quá giới hạn (${quotaStatus.maxBuildings} tòa nhà, ${quotaStatus.maxRoomsPerBuilding} phòng/tòa)`}
+            description={
+              <div className="space-y-2 mt-1">
+                <p className="m-0 text-slate-700">
+                  {quotaStatus.canModifySelection
+                    ? 'Các tòa nhà và phòng vượt hạn mức đang tạm khóa (chỉ xem & xóa, không thể tạo hợp đồng hay hóa đơn mới). Bạn có 1 lần chọn danh sách tòa nhà & phòng giữ lại.'
+                    : 'Bạn đã chốt danh sách giữ lại cho đợt hạ gói này. Để mở khóa thêm, vui lòng xóa bớt tài nguyên đang hoạt động hoặc nâng cấp gói.'}
+                </p>
+                <Space wrap>
+                  {quotaStatus.canModifySelection && (
+                    <Button
+                      data-testid="open-quota-selection-btn"
+                      type="primary"
+                      size="small"
+                      onClick={() => setQuotaModalOpen(true)}
+                    >
+                      Chọn tòa nhà & phòng giữ lại
+                    </Button>
+                  )}
+                  <Button size="small" onClick={() => navigate('/landlord/plans')}>
+                    Nâng cấp gói
+                  </Button>
+                </Space>
+              </div>
+            }
+          />
+        )}
+
+        <QuotaSelectionModal
+          open={quotaModalOpen}
+          onClose={() => setQuotaModalOpen(false)}
+          quotaStatus={quotaStatus}
+          onSuccess={fetchData}
+        />
+
         {buildings.length === 0 ? (
           <Card variant="borderless" className="stat-card empty-card">
             <Empty description="Bạn chưa thêm tòa nhà nào" />
@@ -1187,14 +1231,22 @@ const BuildingManager = () => {
                     }
                   >
                     <div className="building-head">
-                      <button type="button" className="building-name" onClick={() => setSelectedBuilding(b)}>
-                        {b.name}
-                      </button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button type="button" className="building-name" onClick={() => setSelectedBuilding(b)}>
+                          {b.name}
+                        </button>
+                        {b.isPlanLocked && (
+                          <Tag color="warning" className="m-0 inline-flex items-center gap-1">
+                            <Lock size={11} aria-hidden="true" /> Tạm khóa (Vượt gói)
+                          </Tag>
+                        )}
+                      </div>
                       <Space size={2}>
-                        <Tooltip title="Sửa thông tin & vị trí tòa nhà">
+                        <Tooltip title={b.isPlanLocked ? 'Tòa nhà đang tạm khóa do vượt gói' : 'Sửa thông tin & vị trí tòa nhà'}>
                           <Button
                             type="text"
                             size="small"
+                            disabled={Boolean(b.isPlanLocked)}
                             aria-label={`Sửa tòa nhà ${b.name}`}
                             icon={<Edit2 size={15} aria-hidden="true" />}
                             onClick={() => handleOpenEditBuildingModal(b)}
@@ -1414,16 +1466,24 @@ const BuildingManager = () => {
                             <div>
                               <div className="room-top">
                                 <div>
-                                  <div className="room-number">Phòng {room.roomNumber}</div>
+                                  <div className="room-number flex items-center gap-1.5 flex-wrap">
+                                    <span>Phòng {room.roomNumber}</span>
+                                    {room.isPlanLocked && (
+                                      <Tag color="warning" className="m-0 text-[10px] inline-flex items-center gap-1">
+                                        <Lock size={10} aria-hidden="true" /> Tạm khóa (Vượt gói)
+                                      </Tag>
+                                    )}
+                                  </div>
                                   <span className="room-status">
                                     <Icon size={12} aria-hidden="true" /> {label}
                                   </span>
                                 </div>
                                 <div className="room-tools">
-                                  <Tooltip title="Sửa thông tin phòng">
+                                  <Tooltip title={room.isPlanLocked ? 'Phòng đang tạm khóa do vượt gói' : 'Sửa thông tin phòng'}>
                                     <Button
                                       type="text"
                                       size="small"
+                                      disabled={Boolean(room.isPlanLocked)}
                                       aria-label={`Sửa phòng ${room.roomNumber}`}
                                       icon={<Edit2 size={15} color="#64748B" aria-hidden="true" />}
                                       onClick={() => handleOpenEditRoomModal(room)}

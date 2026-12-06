@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Card, Progress, Spin, Empty, Button, Popconfirm, Tag, message } from 'antd';
 import { Users, Wallet, CheckCircle2, TrendingUp, Activity, Database, RefreshCw, AlertTriangle } from 'lucide-react';
 import PropTypes from 'prop-types';
-import axiosInstance from '../../utils/axios';
+import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 
 // ─── Sub-components ─────────────────────────────────────────────────────────────
@@ -249,8 +249,8 @@ const Dashboard = () => {
     if (!isSilent) setLoading(true);
     try {
       const [statsResult, cacheResult] = await Promise.allSettled([
-        axiosInstance.get('/admin/stats'),
-        axiosInstance.get('/admin/cache/status'),
+        adminService.getStats(),
+        adminService.getCacheStatus(),
       ]);
 
       if (statsResult.status === 'fulfilled') {
@@ -273,7 +273,7 @@ const Dashboard = () => {
   const handleFlushCache = useCallback(async () => {
     setFlushing(true);
     try {
-      const res = await axiosInstance.post('/admin/cache/flush', { scope: 'all' });
+      const res = await adminService.flushCache('all');
       const cleared = res?.clearedKeys ?? 0;
       message.success(`Đã xóa ${cleared} key bộ nhớ đệm thành công!`);
       await fetchStats(true);
