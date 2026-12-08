@@ -7,10 +7,15 @@ import axiosInstance from '../../utils/axios';
  * không tự gửi token được. Hiển thị bằng blob URL và thu hồi khi unmount.
  */
 const SupportImage = ({ requestId, path, width = 64 }) => {
-  const [src, setSrc] = useState(null);
+  const isRemoteUrl = /^https?:\/\//i.test(String(path || ''));
+  const [src, setSrc] = useState(isRemoteUrl ? path : null);
   const filename = String(path || '').split('/').pop();
 
   useEffect(() => {
+    if (isRemoteUrl) {
+      setSrc(path);
+      return undefined;
+    }
     let url = null;
     let cancelled = false;
     axiosInstance
@@ -26,7 +31,7 @@ const SupportImage = ({ requestId, path, width = 64 }) => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [requestId, filename]);
+  }, [requestId, filename, isRemoteUrl, path]);
 
   if (!src) return <div style={{ width, height: width, borderRadius: 6, background: '#F1F5F9' }} aria-hidden="true" />;
   return <Image width={width} src={src} alt="Ảnh sự cố" />;
