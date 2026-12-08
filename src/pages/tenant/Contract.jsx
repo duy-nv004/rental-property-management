@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Spin, Row, Col, Tag, Empty, Button, Alert, message, Input, Modal, Select, DatePicker, List, Space } from 'antd';
 import dayjs from 'dayjs';
-import { FileSignature, ShieldCheck, Clock, AlertTriangle, XCircle, Printer, History, CalendarCheck, Building2, UploadCloud } from 'lucide-react';
+import { FileSignature, ShieldCheck, Clock, AlertTriangle, XCircle, Printer, History, CalendarCheck, Building2, UploadCloud, QrCode } from 'lucide-react';
 import '../../styles/tenant.css';
 import tenantService from '../../services/tenantService';
 import aiService from '../../services/aiService';
 import SignaturePadModal from '../../components/common/SignaturePadModal';
+import LiveScannerModal from '../../components/LiveScannerModal';
 import ContractA4Viewer from '../../components/contract/ContractA4Viewer';
 import { expiryTag } from '../landlord/ContractManager';
 import { parseInventory } from '../../utils/contracts';
@@ -43,6 +44,7 @@ const TenantContract = () => {
   const [tenantDobInput, setTenantDobInput] = useState('');
   const [tenantHometownInput, setTenantHometownInput] = useState('');
   const [cccdScanLoading, setCccdScanLoading] = useState(false);
+  const [cccdScannerOpen, setCccdScannerOpen] = useState(false);
 
   const fetchContract = useCallback(async () => {
     setLoading(true);
@@ -570,14 +572,25 @@ const TenantContract = () => {
                       Hợp đồng chưa có đủ 2 mặt CCCD từ chủ nhà. Vui lòng tải lên mặt trước &amp; mặt sau (có thể bấm Quét AI để tự điền).
                     </div>
                   </div>
-                  <Button
-                    size="small"
-                    loading={cccdScanLoading}
-                    disabled={!cccdFrontFile && !cccdBackFile}
-                    onClick={handleScanCccdByAi}
-                  >
-                    Quét CCCD bằng AI
-                  </Button>
+                  <Space size={6} wrap>
+                    <Button
+                      size="small"
+                      type="primary"
+                      ghost
+                      icon={<QrCode size={14} aria-hidden="true" />}
+                      onClick={() => setCccdScannerOpen(true)}
+                    >
+                      Quét QR / Camera
+                    </Button>
+                    <Button
+                      size="small"
+                      loading={cccdScanLoading}
+                      disabled={!cccdFrontFile && !cccdBackFile}
+                      onClick={handleScanCccdByAi}
+                    >
+                      Quét CCCD bằng AI
+                    </Button>
+                  </Space>
                 </div>
 
                 <Row gutter={[12, 12]}>
@@ -807,6 +820,40 @@ const TenantContract = () => {
         )}
       </Modal>
 
+      <LiveScannerModal
+        open={cccdScannerOpen}
+        mode="cccd-qr"
+        title="Quét nhanh CCCD bằng Camera"
+        onClose={() => setCccdScannerOpen(false)}
+        onQrSuccess={(parsed) => {
+          if (parsed.cccdNumber) setTenantCccdInput(parsed.cccdNumber);
+          if (parsed.dob) setTenantDobInput(parsed.dob);
+          if (parsed.hometown) setTenantHometownInput(parsed.hometown);
+          message.success('Đã đọc thông tin từ mã QR CCCD!');
+        }}
+        onCaptureFile={async (file) => {
+          setCccdScanLoading(true);
+          try {
+            const fd = new FormData();
+            fd.append('cccdImages', file);
+            const res = await aiService.scanCccd(fd);
+            if (res?.data) {
+              if (res.data.cccdNumber) setTenantCccdInput(res.data.cccdNumber);
+              if (res.data.dob) setTenantDobInput(res.data.dob);
+              if (res.data.hometown) setTenantHometownInput(res.data.hometown);
+              message.success('AI đã trích xuất thông tin CCCD thành công!');
+              return { ok: true };
+            }
+            message.warning('AI không trích xuất được thông tin, bạn có thể nhập tay bên dưới.');
+            return { ok: false, status: 422 };
+          } catch (err) {
+            message.error(err.response?.data?.message || 'Không thể quét ảnh CCCD lúc này.');
+            return { ok: false, status: err?.response?.status || 500 };
+          } finally {
+            setCccdScanLoading(false);
+          }
+        }}
+      />
     </div>
   );
 };

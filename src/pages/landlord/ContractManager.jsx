@@ -1,9 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Table, Tag, Card, Button, Space, Modal, Form, Select, DatePicker, InputNumber, message, Popconfirm, Spin, Row, Col, Checkbox, Input, Alert, Descriptions, Badge, Grid, Tooltip } from 'antd';
 import dayjs from 'dayjs';
-import { FileSignature, Plus, Eye, UploadCloud, Printer, UserPlus, RotateCcw, Trash2, Users, CalendarCheck } from 'lucide-react';
+import { FileSignature, Plus, Eye, UploadCloud, Printer, UserPlus, RotateCcw, Trash2, Users, CalendarCheck, QrCode } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import PageHeader from '../../components/admin/PageHeader';
+import LiveScannerModal from '../../components/LiveScannerModal';
 import contractService from '../../services/contractService';
 import buildingService from '../../services/buildingService';
 import authService from '../../services/authService';
@@ -54,8 +55,9 @@ const ContractManager = () => {
   // State bật/tắt thiết lập đơn giá thỏa thuận riêng
   const [hasCustomPrices, setHasCustomPrices] = useState(false);
   
-  // State quét CCCD bằng AI
+  // State quét CCCD bằng AI & Camera QR
   const [scanningCccd, setScanningCccd] = useState(false);
+  const [cccdScannerOpen, setCccdScannerOpen] = useState(false);
   
   // State hiển thị Modal lập hợp đồng và Modal chi tiết hợp đồng
   const [modalVisible, setModalVisible] = useState(false);
@@ -359,12 +361,15 @@ const ContractManager = () => {
         } else {
           message.success('AI quét trích xuất thông tin Căn cước công dân thành công!');
         }
+        return { ok: true };
       } else {
         message.warning('AI không tìm thấy thông tin phù hợp, vui lòng nhập thủ công.');
+        return { ok: false, status: 422 };
       }
     } catch (err) {
       console.error('CCCD OCR upload error:', err);
       message.error(err.response?.data?.message || 'Có lỗi xảy ra khi phân tích ảnh CCCD.');
+      return { ok: false, status: err?.response?.status || 500 };
     } finally {
       setScanningCccd(false);
     }
@@ -1193,16 +1198,27 @@ const ContractManager = () => {
                     <strong>Ảnh CCCD Bên B <span style={{ color: '#DC2626' }}>*</span></strong>
                     <div style={{ fontSize: 12, color: '#64748B' }}>Bắt buộc 2 mặt, lưu làm minh chứng khai báo tạm trú.</div>
                   </div>
-                  <Button
-                    size="small" icon={<UploadCloud size={14} aria-hidden="true" />} loading={scanningCccd}
-                    onClick={() => {
-                      const imgs = [...(form.getFieldValue('cccdFront') || []), ...(form.getFieldValue('cccdBack') || [])];
-                      if (!imgs.length) return message.warning('Hãy chọn ảnh CCCD trước khi quét.');
-                      handleCccdUpload(imgs);
-                    }}
-                  >
-                    {scanningCccd ? 'AI đang quét...' : 'Quét AI điền thông tin (tùy chọn)'}
-                  </Button>
+                  <Space size={6} wrap>
+                    <Button
+                      size="small"
+                      type="primary"
+                      ghost
+                      icon={<QrCode size={14} aria-hidden="true" />}
+                      onClick={() => setCccdScannerOpen(true)}
+                    >
+                      Quét QR / Camera
+                    </Button>
+                    <Button
+                      size="small" icon={<UploadCloud size={14} aria-hidden="true" />} loading={scanningCccd}
+                      onClick={() => {
+                        const imgs = [...(form.getFieldValue('cccdFront') || []), ...(form.getFieldValue('cccdBack') || [])];
+                        if (!imgs.length) return message.warning('Hãy chọn ảnh CCCD trước khi quét.');
+                        handleCccdUpload(imgs);
+                      }}
+                    >
+                      {scanningCccd ? 'AI đang quét...' : 'Quét AI từ ảnh đã chọn'}
+                    </Button>
+                  </Space>
                 </div>
                 <CccdUploadFields />
               </div>
@@ -1789,6 +1805,23 @@ const ContractManager = () => {
           message.success('Đã lưu chữ ký số của Bên A (Chủ nhà)');
         }}
         title="Vẽ chữ ký điện tử đại diện Bên A (Chủ nhà)"
+      />
+
+      <LiveScannerModal
+        open={cccdScannerOpen}
+        mode="cccd-qr"
+        title="Quét nhanh CCCD bằng Camera"
+        onClose={() => setCccdScannerOpen(false)}
+        onQrSuccess={(parsed) => {
+          form.setFieldsValue({
+            tenantName: parsed.name || form.getFieldValue('tenantName') || '',
+            tenantCccd: parsed.cccdNumber || form.getFieldValue('tenantCccd') || '',
+            tenantDob: parsed.dob || form.getFieldValue('tenantDob') || '',
+            tenantHometown: parsed.hometown || form.getFieldValue('tenantHometown') || '',
+          });
+          message.success('Đã đọc thông tin từ mã QR CCCD!');
+        }}
+        onCaptureFile={(file) => handleCccdUpload(file)}
       />
     </div>
   );

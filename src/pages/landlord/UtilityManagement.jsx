@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Table, Select, InputNumber, Button, Space, message, Modal, Tag, Alert, Card, Upload, Tooltip, DatePicker } from 'antd';
+import { Table, Select, InputNumber, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
 import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle } from 'lucide-react';
 import buildingService from '../../services/buildingService';
 import invoiceService from '../../services/invoiceService';
 import aiService from '../../services/aiService';
 import PageHeader from '../../components/admin/PageHeader';
+import LiveScannerModal from '../../components/LiveScannerModal';
 import { computeMeterUsage, buildMeterSyncPayload } from '../../utils/contracts';
 import { getLatestReading as getLatestReadingUtil, computeUsageAnomaly } from '../../utils/utilityAnomaly';
 
@@ -29,6 +30,7 @@ const UtilityManagement = () => {
   const [invoiceResult, setInvoiceResult] = useState(null);
   const [qrModalVisible, setQrModalVisible] = useState(false);
   const [scanningStates, setScanningStates] = useState({});
+  const [scannerTarget, setScannerTarget] = useState(null);
 
   // Kỳ chốt số do chủ nhà chọn. Mặc định: ngày 1-5 là chốt cho tháng trước, sau đó là tháng hiện tại.
   const [periodDate, setPeriodDate] = useState(() =>
@@ -111,7 +113,7 @@ const UtilityManagement = () => {
     }));
   };
 
-  const handleMeterUpload = async (roomId, type, file) => {
+  const handleMeterUpload = async (roomId, type, file, opts = {}) => {
     const stateKey = `${roomId}-${type}`;
     setScanningStates(prev => ({ ...prev, [stateKey]: true }));
     const formData = new FormData();
@@ -123,12 +125,19 @@ const UtilityManagement = () => {
         const val = res.readingValue;
         handleInputChange(roomId, type, val);
         message.success(`AI quét chỉ số ${type === 'electricity' ? 'Điện' : 'Nước'} thành công: ${val}`);
-      } else {
+        return { ok: true };
+      }
+      if (!opts.isAuto) {
         message.warning('AI không tìm thấy chỉ số phù hợp, vui lòng nhập thủ công.');
       }
+      return { ok: false, status: 422 };
     } catch (err) {
+      const status = err?.response?.status || 500;
       console.error('Meter scan error:', err);
-      message.error(err.response?.data?.message || 'Có lỗi xảy ra khi quét chỉ số đồng hồ.');
+      if (!opts.isAuto || status === 403 || status === 429) {
+        message.error(err.response?.data?.message || 'Có lỗi xảy ra khi quét chỉ số đồng hồ.');
+      }
+      return { ok: false, status };
     } finally {
       setScanningStates(prev => ({ ...prev, [stateKey]: false }));
     }
@@ -345,23 +354,15 @@ const UtilityManagement = () => {
             onChange={(val) => handleInputChange(room.id, type, val)}
             style={{ width: 120 }}
           />
-          <Upload
-            accept="image/*"
-            showUploadList={false}
-            beforeUpload={(file) => {
-              handleMeterUpload(room.id, type, file);
-              return false;
-            }}
-          >
-            <Tooltip title={`Quét số ${label} từ ảnh bằng AI`}>
-              <Button
-                shape="circle"
-                aria-label={`Quét số ${label} phòng ${room.roomNumber}`}
-                icon={<Camera size={15} />}
-                loading={scanning}
-              />
-            </Tooltip>
-          </Upload>
+          <Tooltip title={`Mở camera quét số ${label} trực tiếp (có chọn ảnh dự phòng)`}>
+            <Button
+              shape="circle"
+              aria-label={`Quét số ${label} phòng ${room.roomNumber}`}
+              icon={<Camera size={15} />}
+              loading={scanning}
+              onClick={() => setScannerTarget({ roomId: room.id, roomNumber: room.roomNumber, type, label })}
+            />
+          </Tooltip>
         </Space>
         <Space size={4} wrap>
           {used !== null && used >= 0 && (
@@ -616,6 +617,21 @@ const UtilityManagement = () => {
           </div>
         )}
       </Modal>
+
+      <LiveScannerModal
+        open={Boolean(scannerTarget)}
+        mode="meter-ocr"
+        title={
+          scannerTarget
+            ? `Quét chỉ số ${scannerTarget.label} — Phòng ${scannerTarget.roomNumber}`
+            : 'Quét chỉ số đồng hồ'
+        }
+        onClose={() => setScannerTarget(null)}
+        onCaptureFile={(file, opts) => {
+          if (!scannerTarget) return { ok: false, status: 400 };
+          return handleMeterUpload(scannerTarget.roomId, scannerTarget.type, file, opts);
+        }}
+      />
     </div>
   );
 };
