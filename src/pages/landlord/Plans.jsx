@@ -617,7 +617,7 @@ const Plans = () => {
         open={paymentModalVisible}
         onCancel={() => setPaymentModalVisible(false)}
         footer={null}
-        width={440}
+        width={680}
         centered
       >
         {selectedPlan && pendingUpgrade && (() => {
@@ -627,76 +627,80 @@ const Plans = () => {
           const activeCycle = pendingUpgrade.billingCycle || billingCycle;
 
           return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '8px 0' }}>
-              <div style={{ width: '100%', background: '#F8FAFC', padding: '12px 16px', borderRadius: 12, border: '1px solid #E2E8F0', marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 14 }}>
-                  <span style={{ color: '#64748B' }}>Gói đã chọn:</span>
-                  <strong style={{ color: '#0F172A' }}>Gói {selectedPlan.name.toUpperCase()}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 14 }}>
-                  <span style={{ color: '#64748B' }}>Chu kỳ đăng ký:</span>
-                  <strong style={{ color: '#0F766E' }}>{activeCycle === 'annual' ? '1 năm (365 ngày)' : '1 tháng (30 ngày)'}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, paddingTop: 6, borderTop: '1px dashed #CBD5E1' }}>
-                  <span style={{ color: '#64748B', fontWeight: 600 }}>Số tiền chuyển khoản:</span>
-                  <strong style={{ color: '#DC2626', fontSize: 16 }}>{formatPriceVND(amountVnd)}</strong>
-                </div>
-              </div>
-
-              {isPendingExpired || pollTimedOut ? (
-                <Alert
-                  type="error"
-                  showIcon
-                  style={{ width: '100%', marginBottom: 14 }}
-                  message="Phiên chờ thanh toán đã hết hạn"
-                  description="Đã quá thời gian chờ tự động (10 phút) hoặc yêu cầu nâng cấp đã hết hạn. Vui lòng tạo lại yêu cầu nâng cấp để lấy mã QR mới."
-                />
-              ) : (
-                <>
-                  {/* Mã QR SePay tự động gạch nợ / nâng cấp */}
-                  <div style={{ background: '#fff', padding: 12, borderRadius: 16, border: '2px solid #0F766E', marginBottom: 14 }}>
-                    <img
-                      src={`https://qr.sepay.vn/img?bank=${bankConfig.bankId}&acc=${bankConfig.bankAccount}&template=compact&amount=${amountVnd}&des=${encodeURIComponent(sepayCode)}`}
-                      alt={`Mã VietQR thanh toán ${formatPriceVND(amountVnd)} cho gói ${selectedPlan.name.toUpperCase()}`}
-                      style={{ width: 220, height: 220, display: 'block', borderRadius: 8 }}
-                    />
-                  </div>
-
-                  {/* LẮNG NGHE CHUYỂN KHOẢN TỰ ĐỘNG */}
-                  <div style={{ width: '100%', background: '#F0FDFA', border: '1px solid #CCFBF1', padding: '10px 14px', borderRadius: 10, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Loader2 size={20} className="spin" color="#0F766E" aria-hidden="true" />
-                    <div style={{ fontSize: 13, color: '#0F766E', fontWeight: 600 }}>
-                      Đã ghi nhận yêu cầu #{pendingUpgrade.id}. Đang chờ xác nhận thanh toán từ SePay...
+            <Row gutter={[16, 16]} align="middle" style={{ padding: '4px 0' }}>
+              <Col xs={24} sm={10} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                {isPendingExpired || pollTimedOut ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ width: '100%' }}
+                    message="Phiên chờ thanh toán đã hết hạn"
+                    description="Đã quá thời gian chờ tự động (10 phút) hoặc yêu cầu nâng cấp đã hết hạn. Vui lòng tạo lại yêu cầu nâng cấp để lấy mã QR mới."
+                  />
+                ) : (
+                  <>
+                    {/* Mã QR SePay tự động gạch nợ / nâng cấp */}
+                    <div style={{ background: '#fff', padding: 10, borderRadius: 14, border: '2px solid #0F766E', marginBottom: 10 }}>
+                      <img
+                        src={`https://qr.sepay.vn/img?bank=${bankConfig.bankId}&acc=${bankConfig.bankAccount}&template=compact&amount=${amountVnd}&des=${encodeURIComponent(sepayCode)}`}
+                        alt={`Mã VietQR thanh toán ${formatPriceVND(amountVnd)} cho gói ${selectedPlan.name.toUpperCase()}`}
+                        style={{ width: 196, height: 196, display: 'block', borderRadius: 8 }}
+                      />
                     </div>
+
+                    {/* LẮNG NGHE CHUYỂN KHOẢN TỰ ĐỘNG */}
+                    <div style={{ width: '100%', background: '#F0FDFA', border: '1px solid #CCFBF1', padding: '8px 12px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Loader2 size={18} className="spin" color="#0F766E" aria-hidden="true" style={{ flexShrink: 0 }} />
+                      <div style={{ fontSize: 12, color: '#0F766E', fontWeight: 600, lineHeight: 1.4 }}>
+                        Yêu cầu #{pendingUpgrade.id}: đang chờ SePay xác nhận...
+                      </div>
+                    </div>
+                  </>
+                )}
+              </Col>
+
+              <Col xs={24} sm={14} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ width: '100%', background: '#F8FAFC', padding: '12px 14px', borderRadius: 12, border: '1px solid #E2E8F0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 14 }}>
+                    <span style={{ color: '#64748B' }}>Gói đã chọn:</span>
+                    <strong style={{ color: '#0F172A' }}>Gói {selectedPlan.name.toUpperCase()}</strong>
                   </div>
-                </>
-              )}
-
-              <div style={{ width: '100%', background: '#F0FDF4', padding: 14, borderRadius: 10, fontSize: 13, color: '#166534', border: '1px solid #BBF7D0', marginBottom: 14 }}>
-                <div>Ngân hàng: <strong>{bankConfig.bankId}</strong> · STK: <strong>{bankConfig.bankAccount}</strong> ({bankConfig.bankName})</div>
-                <div style={{ marginTop: 8 }}><strong>Nội dung chuyển khoản (bắt buộc):</strong></div>
-                <div style={{ background: '#fff', border: '1px solid #86EFAC', padding: '8px 12px', borderRadius: 6, fontWeight: 800, color: '#15803D', fontSize: 14, margin: '6px 0', textAlign: 'center', letterSpacing: 0.5 }}>
-                  {sepayCode}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 14 }}>
+                    <span style={{ color: '#64748B' }}>Chu kỳ đăng ký:</span>
+                    <strong style={{ color: '#0F766E' }}>{activeCycle === 'annual' ? '1 năm (365 ngày)' : '1 tháng (30 ngày)'}</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, paddingTop: 6, borderTop: '1px dashed #CBD5E1' }}>
+                    <span style={{ color: '#64748B', fontWeight: 600 }}>Số tiền chuyển khoản:</span>
+                    <strong style={{ color: '#DC2626', fontSize: 16 }}>{formatPriceVND(amountVnd)}</strong>
+                  </div>
                 </div>
-                <small style={{ color: '#475569', display: 'block', marginTop: 6, lineHeight: 1.45 }}>
-                  Quét mã QR bằng ứng dụng ngân hàng. SePay sẽ tự động khớp nội dung và kích hoạt gói cước cho bạn.
-                </small>
-              </div>
 
-              <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                <Button
-                  danger
-                  block
-                  loading={cancellingUpgrade}
-                  onClick={() => handleCancelUpgradeRequest(pendingUpgrade)}
-                >
-                  Hủy yêu cầu #{pendingUpgrade.id}
-                </Button>
-                <Button block onClick={() => setPaymentModalVisible(false)}>
-                  Đóng tạm
-                </Button>
-              </div>
-            </div>
+                <div style={{ width: '100%', background: '#F0FDF4', padding: 12, borderRadius: 10, fontSize: 13, color: '#166534', border: '1px solid #BBF7D0' }}>
+                  <div>Ngân hàng: <strong>{bankConfig.bankId}</strong> · STK: <strong>{bankConfig.bankAccount}</strong> ({bankConfig.bankName})</div>
+                  <div style={{ marginTop: 6 }}><strong>Nội dung chuyển khoản (bắt buộc):</strong></div>
+                  <div style={{ background: '#fff', border: '1px solid #86EFAC', padding: '6px 10px', borderRadius: 6, fontWeight: 800, color: '#15803D', fontSize: 14, margin: '6px 0', textAlign: 'center', letterSpacing: 0.5 }}>
+                    {sepayCode}
+                  </div>
+                  <small style={{ color: '#475569', display: 'block', lineHeight: 1.4 }}>
+                    Quét mã QR bằng app ngân hàng. SePay tự động khớp nội dung và kích hoạt gói.
+                  </small>
+                </div>
+
+                <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                  <Button
+                    danger
+                    block
+                    loading={cancellingUpgrade}
+                    onClick={() => handleCancelUpgradeRequest(pendingUpgrade)}
+                  >
+                    Hủy yêu cầu #{pendingUpgrade.id}
+                  </Button>
+                  <Button block onClick={() => setPaymentModalVisible(false)}>
+                    Đóng tạm
+                  </Button>
+                </div>
+              </Col>
+            </Row>
           );
         })()}
       </Modal>

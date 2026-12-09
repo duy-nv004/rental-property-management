@@ -823,15 +823,27 @@ const TenantContract = () => {
       <LiveScannerModal
         open={cccdScannerOpen}
         mode="cccd-qr"
+        enableTwoSideCccd
         title="Quét nhanh CCCD bằng Camera"
         onClose={() => setCccdScannerOpen(false)}
-        onQrSuccess={(parsed) => {
+        onQrSuccess={(parsed, capturedFile) => {
           if (parsed.cccdNumber) setTenantCccdInput(parsed.cccdNumber);
           if (parsed.dob) setTenantDobInput(parsed.dob);
           if (parsed.hometown) setTenantHometownInput(parsed.hometown);
-          message.success('Đã đọc thông tin từ mã QR CCCD!');
+          if (capturedFile) handleSelectCccdFile('front', capturedFile);
+          message.success(
+            capturedFile
+              ? 'Đã đọc thông tin QR và lưu ảnh CCCD mặt trước!'
+              : 'Đã đọc thông tin từ mã QR CCCD!',
+          );
         }}
-        onCaptureFile={async (file) => {
+        onBackCaptured={(file) => {
+          if (file) {
+            handleSelectCccdFile('back', file);
+            message.success('Đã lưu ảnh CCCD mặt sau!');
+          }
+        }}
+        onCaptureFile={async (file, opts) => {
           setCccdScanLoading(true);
           try {
             const fd = new FormData();
@@ -841,8 +853,9 @@ const TenantContract = () => {
               if (res.data.cccdNumber) setTenantCccdInput(res.data.cccdNumber);
               if (res.data.dob) setTenantDobInput(res.data.dob);
               if (res.data.hometown) setTenantHometownInput(res.data.hometown);
+              if (opts?.side !== 'back') handleSelectCccdFile('front', file);
               message.success('AI đã trích xuất thông tin CCCD thành công!');
-              return { ok: true };
+              return { ok: true, parsed: res.data };
             }
             message.warning('AI không trích xuất được thông tin, bạn có thể nhập tay bên dưới.');
             return { ok: false, status: 422 };

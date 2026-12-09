@@ -1,8 +1,12 @@
-import { Modal, Table, Tag, Button, Space, Popconfirm, Form, Row, Col, Input } from 'antd';
-import { Eye, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Modal, Table, Tag, Button, Space, Popconfirm, Form, Row, Col, Input, message } from 'antd';
+import { Eye, QrCode, Trash2 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { CccdUploadFields } from './contractHelpers';
 import { CCCD_RULE } from '../../../utils/formRules';
+import LiveScannerModal from '../../LiveScannerModal';
+import aiService from '../../../services/aiService';
+import { toAntdUploadFile } from '../../../utils/scannerUtils';
 
 const OccupantsModal = ({
   target,
@@ -13,22 +17,27 @@ const OccupantsModal = ({
   onUpdateOccupant,
   onRemoveOccupant,
   onViewCccd,
-}) => (
-  <Modal
+}) => {
+  const [cccdScannerOpen, setCccdScannerOpen] = useState(false);
+
+  return (
+    <>
+      <Modal
     title={`Người ở cùng & tạm trú - HĐ #${target?.id || ''}`}
     open={!!target}
     onCancel={onCancel}
     footer={null}
-    width={820}
+    width={880}
     centered
     destroyOnHidden
+    styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
   >
     <Table
       rowKey="id"
       size="small"
       dataSource={occupants}
       pagination={false}
-      scroll={{ x: 'max-content' }}
+      scroll={{ x: 'max-content', y: 180 }}
       locale={{ emptyText: 'Chưa có người ở nào' }}
       columns={[
         {
@@ -146,15 +155,78 @@ const OccupantsModal = ({
           </Form.Item>
         </Col>
       </Row>
-      <CccdUploadFields />
-      <div style={{ fontSize: 12, color: '#64748B', marginBottom: 12 }}>
-        Ảnh CCCD 2 mặt bắt buộc, dùng làm minh chứng khai báo tạm trú.
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <span style={{ fontSize: 12, color: '#64748B' }}>
+          Ảnh CCCD 2 mặt bắt buộc, dùng làm minh chứng khai báo tạm trú.
+        </span>
+        <Button
+          size="small"
+          type="primary"
+          ghost
+          icon={<QrCode size={14} aria-hidden="true" />}
+          onClick={() => setCccdScannerOpen(true)}
+        >
+          Quét QR / Camera CCCD
+        </Button>
       </div>
+      <CccdUploadFields />
       <Button type="primary" htmlType="submit">
         Thêm người ở
       </Button>
     </Form>
   </Modal>
-);
+
+      <LiveScannerModal
+        open={cccdScannerOpen}
+        mode="cccd-qr"
+        enableTwoSideCccd
+        title="Quét CCCD người ở cùng"
+        onClose={() => setCccdScannerOpen(false)}
+        onQrSuccess={(parsed, capturedFile) => {
+          const frontItem = toAntdUploadFile(capturedFile);
+          form.setFieldsValue({
+            fullName: parsed.name || form.getFieldValue('fullName') || '',
+            cccd: parsed.cccdNumber || form.getFieldValue('cccd') || '',
+            ...(frontItem ? { cccdFront: [frontItem] } : {}),
+          });
+          message.success(
+            frontItem
+              ? 'Đã đọc thông tin QR và lưu ảnh CCCD mặt trước!'
+              : 'Đã đọc thông tin từ mã QR CCCD!',
+          );
+        }}
+        onBackCaptured={(file) => {
+          const backItem = toAntdUploadFile(file);
+          if (backItem) {
+            form.setFieldsValue({ cccdBack: [backItem] });
+            message.success('Đã lưu ảnh CCCD mặt sau!');
+          }
+        }}
+        onCaptureFile={async (file, opts) => {
+          try {
+            const fd = new FormData();
+            fd.append('cccdImages', file);
+            const res = await aiService.scanCccd(fd);
+            if (res?.data) {
+              const frontItem = opts?.side !== 'back' ? toAntdUploadFile(file) : null;
+              form.setFieldsValue({
+                fullName: res.data.name || form.getFieldValue('fullName') || '',
+                cccd: res.data.cccdNumber || form.getFieldValue('cccd') || '',
+                ...(frontItem ? { cccdFront: [frontItem] } : {}),
+              });
+              message.success('AI đã trích xuất thông tin CCCD thành công!');
+              return { ok: true, parsed: res.data };
+            }
+            message.warning('AI không trích xuất được thông tin, vui lòng nhập thủ công.');
+            return { ok: false, status: 422 };
+          } catch (err) {
+            message.error(err.response?.data?.message || 'Không thể quét ảnh CCCD lúc này.');
+            return { ok: false, status: err?.response?.status || 500 };
+          }
+        }}
+      />
+    </>
+  );
+};
 
 export default OccupantsModal;

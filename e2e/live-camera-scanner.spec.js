@@ -55,6 +55,16 @@ async function setupLandlordPage(page, url, { mockCameraStream = false } = {}) {
     if (path === '/contracts') return json(route, []);
     if (path === '/contracts/requests') return json(route, []);
     if (path === '/ai/read-meter') return json(route, { readingValue: 185 });
+    if (path === '/ai/scan-cccd') {
+      return json(route, {
+        data: {
+          name: 'Nguyễn Văn E2E',
+          cccdNumber: '079201012345',
+          dob: '05/08/2001',
+          hometown: 'Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
+        },
+      });
+    }
     return json(route, {});
   });
 
@@ -84,7 +94,7 @@ test('UtilityManagement: mở LiveScannerModal, fallback chọn ảnh khi không
   await expect(page.getByLabel('Chỉ số điện mới của phòng 101')).toHaveValue('185');
 });
 
-test('ContractManager: hiển thị nút Quét QR / Camera và mở modal quét CCCD', async ({ page }) => {
+test('ContractManager: quét mặt trước CCCD hiển thị ảnh xác nhận và chuyển sang chụp mặt sau', async ({ page }) => {
   await setupLandlordPage(page, '/landlord/contracts', { mockCameraStream: true });
 
   await page.getByRole('button', { name: /Lập hợp đồng mới/i }).click();
@@ -93,5 +103,20 @@ test('ContractManager: hiển thị nút Quét QR / Camera và mở modal quét 
 
   await qrBtn.click();
   await expect(page.getByText('Quét nhanh CCCD bằng Camera')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Chụp gửi AI/i })).toBeVisible();
+
+  const captureFrontBtn = page.getByRole('button', { name: /Chụp gửi AI/i });
+  await expect(captureFrontBtn).toBeVisible();
+  await captureFrontBtn.click();
+
+  await expect(page.getByText('Đã chụp ảnh mặt trước CCCD — Vui lòng kiểm tra lại')).toBeVisible();
+  await expect(page.getByText('079201012345')).toBeVisible();
+
+  await page.getByRole('button', { name: /Lấy ảnh này & Chụp mặt sau/i }).click();
+  await expect(page.getByText('Chụp mặt sau CCCD', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Chụp mặt sau', exact: true }).click();
+  await expect(page.getByText('Đã chụp ảnh mặt sau CCCD — Vui lòng kiểm tra lại')).toBeVisible();
+
+  await page.getByRole('button', { name: /Xác nhận lấy ảnh mặt sau/i }).click();
+  await expect(page.getByText('Đã chụp ảnh mặt sau CCCD — Vui lòng kiểm tra lại')).toBeHidden();
 });

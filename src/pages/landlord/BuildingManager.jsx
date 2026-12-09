@@ -1304,17 +1304,24 @@ const BuildingManager = () => {
             <Button key="cancel" onClick={() => setBuildingModalVisible(false)}>Hủy</Button>,
             <Button key="submit" type="primary" loading={submitLoading} onClick={() => buildingForm.submit()}>Lưu lại</Button>
           ]}
-          width={580}
+          width={720}
           centered
           destroyOnHidden
+          styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
         >
           <Form form={buildingForm} layout="vertical" onFinish={handleCreateBuilding} requiredMark={false} className="modal-form">
-            <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên tòa nhà!' }]}>
-              <Input size="large" placeholder="Ví dụ: Sunshine House, Chung cư cao cấp Láng" />
-            </Form.Item>
-            <Form.Item name="address" label="Địa chỉ" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ!' }]}>
-              <Input.TextArea rows={2} placeholder="Ví dụ: 15 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội" />
-            </Form.Item>
+            <Row gutter={12}>
+              <Col xs={24} sm={10}>
+                <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên tòa nhà!' }]}>
+                  <Input placeholder="Ví dụ: Sunshine House" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={14}>
+                <Form.Item name="address" label="Địa chỉ" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ!' }]}>
+                  <Input placeholder="Ví dụ: 15 Xuân Thủy, Cầu Giấy, Hà Nội" />
+                </Form.Item>
+              </Col>
+            </Row>
             <BuildingAddressMapPicker form={buildingForm} open={buildingModalVisible} />
           </Form>
         </Modal>
@@ -1328,17 +1335,24 @@ const BuildingManager = () => {
             <Button key="cancel" onClick={() => setEditBuildingModalVisible(false)}>Hủy</Button>,
             <Button key="submit" type="primary" loading={submitLoading} onClick={() => editBuildingForm.submit()}>Lưu thay đổi</Button>
           ]}
-          width={580}
+          width={720}
           centered
           destroyOnHidden
+          styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
         >
           <Form form={editBuildingForm} layout="vertical" onFinish={handleUpdateBuilding} requiredMark={false} className="modal-form">
-            <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên tòa nhà!' }]}>
-              <Input size="large" placeholder="Ví dụ: Sunshine House" />
-            </Form.Item>
-            <Form.Item name="address" label="Địa chỉ" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ!' }]}>
-              <Input.TextArea rows={2} placeholder="Ví dụ: 15 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội" />
-            </Form.Item>
+            <Row gutter={12}>
+              <Col xs={24} sm={10}>
+                <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên tòa nhà!' }]}>
+                  <Input placeholder="Ví dụ: Sunshine House" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={14}>
+                <Form.Item name="address" label="Địa chỉ" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ!' }]}>
+                  <Input placeholder="Ví dụ: 15 Xuân Thủy, Cầu Giấy, Hà Nội" />
+                </Form.Item>
+              </Col>
+            </Row>
             <BuildingAddressMapPicker form={editBuildingForm} open={editBuildingModalVisible} />
           </Form>
         </Modal>
@@ -1608,40 +1622,43 @@ const BuildingManager = () => {
           <Button key="cancel" onClick={() => setRoomModalVisible(false)}>Hủy</Button>,
           <Button key="submit" type="primary" loading={submitLoading} onClick={() => roomForm.submit()}>Thêm phòng</Button>
         ]}
-        width={560}
+        width={680}
         centered
         destroyOnHidden
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
       >
         <Form form={roomForm} layout="vertical" onFinish={handleCreateRoom} requiredMark={false} scrollToFirstError className="modal-form">
-          <Form.Item name="buildingId" label="Tòa nhà" rules={[{ required: true, message: 'Chọn tòa nhà!' }]}>
-            <Select placeholder="Chọn tòa nhà">
-              {buildings.map(b => <Select.Option key={b.id} value={b.id}>{b.name}</Select.Option>)}
-            </Select>
-          </Form.Item>
-          <Row gutter={16}>
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item name="buildingId" label="Tòa nhà" rules={[{ required: true, message: 'Chọn tòa nhà!' }]}>
+                <Select placeholder="Chọn tòa nhà">
+                  {buildings.map(b => <Select.Option key={b.id} value={b.id}>{b.name}</Select.Option>)}
+                </Select>
+              </Form.Item>
+            </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="roomNumber" label="Số phòng / Mã phòng" rules={[{ required: true, message: 'Vui lòng nhập số phòng!' }]}>
                 <Input placeholder="Ví dụ: 101, 202, 301" />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={12}>
+          </Row>
+          <Row gutter={12}>
+            <Col xs={24} sm={8}>
               <Form.Item name="price" label="Giá thuê (VND/tháng)" rules={[{ required: true, message: 'Vui lòng nhập giá thuê!' }]}>
                 <InputNumber min={0} formatter={priceFormatter} parser={priceParser} className="w-full" placeholder="3,500,000" />
               </Form.Item>
             </Col>
-          </Row>
-          <Row gutter={16}>
             <Col xs={24} sm={8}>
               <Form.Item name="depositAmount" label="Tiền cọc (VND)">
                 <InputNumber min={0} formatter={priceFormatter} parser={priceParser} className="w-full" placeholder="Mặc định = 1 tháng thuê" />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={8}>
-              <Form.Item name="capacity" label="Sức chứa (Người)" rules={[{ required: true, message: 'Nhập sức chứa!' }]} initialValue={2}>
+            <Col xs={12} sm={4}>
+              <Form.Item name="capacity" label="Sức chứa" rules={[{ required: true, message: 'Nhập sức chứa!' }]} initialValue={2}>
                 <InputNumber min={1} max={50} className="w-full" placeholder="2" />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={8}>
+            <Col xs={12} sm={4}>
               <Form.Item name="area" label="Diện tích (m²)" rules={[{ required: true, message: 'Nhập diện tích!' }]} initialValue={20}>
                 <InputNumber min={1} className="w-full" placeholder="20" />
               </Form.Item>
@@ -1654,7 +1671,7 @@ const BuildingManager = () => {
               options={ROOM_AMENITY_OPTIONS.map((a) => ({ label: a, value: a }))}
             />
           </Form.Item>
-          <Form.Item label="Ảnh phòng (tối đa 5 ảnh)">
+          <Form.Item label="Ảnh phòng (tối đa 5 ảnh)" style={{ marginBottom: 0 }}>
             <Upload
               listType="picture-card"
               multiple
@@ -1692,39 +1709,50 @@ const BuildingManager = () => {
           <Button key="cancel" onClick={() => setEditRoomModalVisible(false)}>Hủy</Button>,
           <Button key="submit" type="primary" loading={submitLoading} onClick={() => editRoomForm.submit()}>Cập nhật</Button>
         ]}
-        width={560}
+        width={680}
         centered
         destroyOnHidden
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
       >
         <Form form={editRoomForm} layout="vertical" onFinish={handleUpdateRoom} requiredMark={false} scrollToFirstError className="modal-form">
-          <Row gutter={16}>
-            <Col xs={24} sm={12}>
+          <Row gutter={12}>
+            <Col xs={24} sm={8}>
               <Form.Item name="roomNumber" label="Số phòng / Tên phòng" rules={[{ required: true, message: 'Nhập số phòng!' }]}>
                 <Input />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={12}>
+            <Col xs={24} sm={8}>
               <Form.Item name="price" label="Giá thuê phòng (VND)" rules={[{ required: true, message: 'Nhập giá phòng!' }]}>
                 <InputNumber min={0} formatter={priceFormatter} parser={priceParser} className="w-full" />
               </Form.Item>
             </Col>
-          </Row>
-          <Row gutter={16}>
             <Col xs={24} sm={8}>
               <Form.Item name="depositAmount" label="Tiền cọc (VND)">
                 <InputNumber min={0} formatter={priceFormatter} parser={priceParser} className="w-full" placeholder="Mặc định = 1 tháng thuê" />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={8}>
+          </Row>
+          <Row gutter={12}>
+            <Col xs={12} sm={!isRoomOccupiedOrReserved(selectedRoom) ? 6 : 12}>
               <Form.Item name="capacity" label="Sức chứa (Người)" rules={[{ required: true, message: 'Nhập sức chứa!' }]}>
                 <InputNumber min={1} max={50} className="w-full" />
               </Form.Item>
             </Col>
-            <Col xs={24} sm={8}>
+            <Col xs={12} sm={!isRoomOccupiedOrReserved(selectedRoom) ? 6 : 12}>
               <Form.Item name="area" label="Diện tích (m²)" rules={[{ required: true, message: 'Nhập diện tích!' }]}>
                 <InputNumber min={1} className="w-full" />
               </Form.Item>
             </Col>
+            {!isRoomOccupiedOrReserved(selectedRoom) && (
+              <Col xs={24} sm={12}>
+                <Form.Item name="status" label="Trạng thái phòng">
+                  <Select>
+                    <Select.Option value="empty">Còn trống</Select.Option>
+                    <Select.Option value="maintenance">Đang bảo trì</Select.Option>
+                  </Select>
+                </Form.Item>
+              </Col>
+            )}
           </Row>
 
           <Form.Item name="amenities" label="Tiện ích phòng">
@@ -1734,7 +1762,7 @@ const BuildingManager = () => {
               options={ROOM_AMENITY_OPTIONS.map((a) => ({ label: a, value: a }))}
             />
           </Form.Item>
-          <Form.Item label="Ảnh phòng (tối đa 5 ảnh)">
+          <Form.Item label="Ảnh phòng (tối đa 5 ảnh)" style={{ marginBottom: selectedRoom?.contracts?.length ? 12 : 0 }}>
             <Upload
               listType="picture-card"
               multiple
@@ -1747,15 +1775,6 @@ const BuildingManager = () => {
               {editRoomFileList.length < 5 && '+ Tải ảnh'}
             </Upload>
           </Form.Item>
-
-          {!isRoomOccupiedOrReserved(selectedRoom) && (
-            <Form.Item name="status" label="Trạng thái phòng">
-              <Select>
-                <Select.Option value="empty">Còn trống</Select.Option>
-                <Select.Option value="maintenance">Đang bảo trì</Select.Option>
-              </Select>
-            </Form.Item>
-          )}
 
           {selectedRoom?.contracts && selectedRoom.contracts.length > 0 && (
             <div className="tenant-box">

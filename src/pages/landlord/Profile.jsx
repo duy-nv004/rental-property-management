@@ -83,6 +83,23 @@ const LandlordProfile = () => {
     }
   };
 
+  // Link phải chứa token ngắn hạn do backend sinh (GET /auth/telegram-link), không dùng user.id
+  const handleConnectTelegram = async () => {
+    const tab = window.open('', '_blank');
+    try {
+      const res = await authService.getTelegramLink();
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = res.telegramConnectLink;
+      } else {
+        window.open(res.telegramConnectLink, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      tab?.close();
+      message.error(err.response?.data?.message || 'Không thể tạo liên kết Telegram.');
+    }
+  };
+
   if (loading) {
     return (
       <div style={{ display: 'grid', placeItems: 'center', height: '60vh' }}>
@@ -215,7 +232,7 @@ const LandlordProfile = () => {
                   type="primary"
                   block
                   icon={<Send size={16} />}
-                  onClick={() => window.open(`https://t.me/phongtro_smart_bot?start=${user.id}`, '_blank', 'noopener')}
+                  onClick={handleConnectTelegram}
                 >
                   Kết nối Bot Telegram
                 </Button>

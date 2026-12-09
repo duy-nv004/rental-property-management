@@ -5,6 +5,8 @@ import {
   computeSharpnessScore,
   shouldStopAutoScan,
   isCameraSupported,
+  toAntdUploadFile,
+  buildCccdSidePrompt,
 } from './scannerUtils.js';
 
 describe('scannerUtils (TDD)', () => {
@@ -83,6 +85,33 @@ describe('scannerUtils (TDD)', () => {
         isCameraSupported({ mediaDevices: { getUserMedia: () => {} } }),
         true,
       );
+    });
+  });
+
+  describe('toAntdUploadFile', () => {
+    test('chuyển File thành object UploadFile chuẩn Ant Design kèm thumbUrl', () => {
+      const fakeFile = new File(['abc'], 'cccd-front.jpg', { type: 'image/jpeg' });
+      const item = toAntdUploadFile(fakeFile, () => 'blob:mock-preview');
+      assert.equal(item.name, 'cccd-front.jpg');
+      assert.equal(item.status, 'done');
+      assert.equal(item.originFileObj, fakeFile);
+      assert.equal(item.thumbUrl, 'blob:mock-preview');
+      assert.ok(item.uid);
+    });
+
+    test('trả về null nếu file không hợp lệ', () => {
+      assert.equal(toAntdUploadFile(null), null);
+      assert.equal(toAntdUploadFile(undefined), null);
+    });
+  });
+
+  describe('buildCccdSidePrompt', () => {
+    test('trả về hướng dẫn phù hợp cho mặt trước và mặt sau CCCD', () => {
+      const front = buildCccdSidePrompt('front');
+      const back = buildCccdSidePrompt('back');
+      assert.match(front.statusText, /QR/i);
+      assert.match(back.statusText, /mặt sau/i);
+      assert.notEqual(front.frameLabel, back.frameLabel);
     });
   });
 });

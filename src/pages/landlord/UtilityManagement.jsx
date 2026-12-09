@@ -565,55 +565,58 @@ const UtilityManagement = () => {
             Đóng
           </Button>,
         ]}
-        width={620}
+        width={760}
         centered
+        styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
       >
         {bulkInvoiceSummary && (
-          <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gap: 12 }}>
             <Space wrap>
               <Tag color="green">Đã xuất mới: {bulkInvoiceSummary.summary?.createdCount || 0}</Tag>
               <Tag color="blue">Đã bỏ qua (đã có / thiếu chỉ số): {bulkInvoiceSummary.summary?.skippedCount || 0}</Tag>
               <Tag color="red">Thất bại: {bulkInvoiceSummary.summary?.failedCount || 0}</Tag>
             </Space>
 
-            {Array.isArray(bulkInvoiceSummary.created) && bulkInvoiceSummary.created.length > 0 && (
-              <div>
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>Hóa đơn vừa tạo</div>
-                <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
-                  {bulkInvoiceSummary.created.map((item) => (
-                    <div key={item.invoiceId || item.roomId} style={{ fontSize: 13, color: '#0f172a', padding: '6px 10px', background: '#f0fdf4', borderRadius: 6 }}>
-                      Phòng {item.roomNumber || item.roomId} — {formatVND(item.totalAmount ?? item.total)}
-                    </div>
-                  ))}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+              {Array.isArray(bulkInvoiceSummary.created) && bulkInvoiceSummary.created.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>Hóa đơn vừa tạo</div>
+                  <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                    {bulkInvoiceSummary.created.map((item) => (
+                      <div key={item.invoiceId || item.roomId} style={{ fontSize: 13, color: '#0f172a', padding: '6px 10px', background: '#f0fdf4', borderRadius: 6 }}>
+                        Phòng {item.roomNumber || item.roomId} — {formatVND(item.totalAmount ?? item.total)}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {Array.isArray(bulkInvoiceSummary.skipped) && bulkInvoiceSummary.skipped.length > 0 && (
-              <div>
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>Phòng được bỏ qua</div>
-                <div style={{ display: 'grid', gap: 6, maxHeight: 140, overflowY: 'auto' }}>
-                  {bulkInvoiceSummary.skipped.map((item) => (
-                    <div key={`${item.roomId}-${item.reason}`} style={{ fontSize: 13, color: '#334155', padding: '6px 10px', background: '#f8fafc', borderRadius: 6 }}>
-                      Phòng {item.roomNumber || item.roomId}: {item.reason}
-                    </div>
-                  ))}
+              {Array.isArray(bulkInvoiceSummary.skipped) && bulkInvoiceSummary.skipped.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>Phòng được bỏ qua</div>
+                  <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                    {bulkInvoiceSummary.skipped.map((item) => (
+                      <div key={`${item.roomId}-${item.reason}`} style={{ fontSize: 13, color: '#334155', padding: '6px 10px', background: '#f8fafc', borderRadius: 6 }}>
+                        Phòng {item.roomNumber || item.roomId}: {item.reason}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {Array.isArray(bulkInvoiceSummary.failed) && bulkInvoiceSummary.failed.length > 0 && (
-              <div>
-                <div style={{ fontWeight: 600, marginBottom: 6, color: '#b91c1c' }}>Phòng lỗi</div>
-                <div style={{ display: 'grid', gap: 6, maxHeight: 140, overflowY: 'auto' }}>
-                  {bulkInvoiceSummary.failed.map((item) => (
-                    <div key={`${item.roomId}-${item.reason || item.message}`} style={{ fontSize: 13, color: '#991b1b', padding: '6px 10px', background: '#fef2f2', borderRadius: 6 }}>
-                      Phòng {item.roomNumber || item.roomId}: {item.reason || item.message || 'Lỗi không xác định'}
-                    </div>
-                  ))}
+              {Array.isArray(bulkInvoiceSummary.failed) && bulkInvoiceSummary.failed.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: 6, color: '#b91c1c' }}>Phòng lỗi</div>
+                  <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                    {bulkInvoiceSummary.failed.map((item) => (
+                      <div key={`${item.roomId}-${item.reason || item.message}`} style={{ fontSize: 13, color: '#991b1b', padding: '6px 10px', background: '#fef2f2', borderRadius: 6 }}>
+                        Phòng {item.roomNumber || item.roomId}: {item.reason || item.message || 'Lỗi không xác định'}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </Modal>

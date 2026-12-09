@@ -103,3 +103,37 @@ export const shouldStopAutoScan = (statusCode, attemptCount, maxAttempts = 3) =>
 export const isCameraSupported = (navObj = typeof navigator !== 'undefined' ? navigator : undefined) => {
   return Boolean(navObj && navObj.mediaDevices && typeof navObj.mediaDevices.getUserMedia === 'function');
 };
+
+/**
+ * Chuyển File ảnh chụp từ camera thành object UploadFile chuẩn cho Ant Design <Upload>.
+ */
+export const toAntdUploadFile = (
+  file,
+  createObjectUrl = (f) => (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : undefined),
+) => {
+  if (!file) return null;
+  const thumbUrl = createObjectUrl(file);
+  return {
+    uid: `cam-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name || `cccd-${Date.now()}.jpg`,
+    status: 'done',
+    originFileObj: file,
+    ...(thumbUrl ? { thumbUrl } : {}),
+  };
+};
+
+/**
+ * Trả về tiêu đề & hướng dẫn hiển thị theo mặt CCCD đang quét ('front' | 'back').
+ */
+export const buildCccdSidePrompt = (side = 'front') => {
+  if (side === 'back') {
+    return {
+      frameLabel: 'Chụp mặt sau CCCD',
+      statusText: 'Đưa toàn bộ mặt sau CCCD vào khung hình rồi bấm Chụp mặt sau...',
+    };
+  }
+  return {
+    frameLabel: 'Quét QR & Mặt trước CCCD',
+    statusText: 'Đưa mã QR & mặt trước CCCD vào khung hình (tự động chụp khi đọc được QR)...',
+  };
+};

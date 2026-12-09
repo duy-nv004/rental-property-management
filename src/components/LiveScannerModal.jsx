@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Space, Tag } from 'antd';
-import { Camera, Flashlight, ImagePlus, QrCode, RefreshCw, X } from 'lucide-react';
+import { Camera, CheckCircle2, Flashlight, ImagePlus, QrCode, RefreshCw, RotateCcw, X } from 'lucide-react';
 import jsQR from 'jsqr';
 import {
+  buildCccdSidePrompt,
   computeSharpnessScore,
   isCameraSupported,
   parseCccdQrPayload,
@@ -26,8 +27,10 @@ const LiveScannerModal = ({
   open,
   mode = 'meter-ocr',
   title,
+  enableTwoSideCccd = false,
   onClose,
   onQrSuccess,
+  onBackCaptured,
   onCaptureFile,
 }) => {
   const videoRef = useRef(null);
@@ -38,6 +41,16 @@ const LiveScannerModal = ({
   const attemptsRef = useRef(0);
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const onCaptureFileRef = useRef(onCaptureFile);
+  onCaptureFileRef.current = onCaptureFile;
+  const onQrSuccessRef = useRef(onQrSuccess);
+  onQrSuccessRef.current = onQrSuccess;
+  const onBackCapturedRef = useRef(onBackCaptured);
+  onBackCapturedRef.current = onBackCaptured;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const [cameraError, setCameraError] = useState(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -47,6 +60,10 @@ const LiveScannerModal = ({
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [attemptCount, setAttemptCount] = useState(0);
+  const [cccdSide, setCccdSide] = useState('front');
+  const cccdSideRef = useRef('front');
+  cccdSideRef.current = cccdSide;
+  const [capturedPreview, setCapturedPreview] = useState(null);
 
   const stopCamera = useCallback(() => {
     if (timerRef.current) {
@@ -112,7 +129,7 @@ const LiveScannerModal = ({
 
   const sendCanvasToOcr = useCallback(
     async (canvas, { isAuto = false } = {}) => {
-      if (!onCaptureFile) return;
+      if (!onCaptureFileRef.current) return;
       busyRef.current = true;
       setSubmitting(true);
       if (isAuto) {
@@ -124,11 +141,11 @@ const LiveScannerModal = ({
         if (!blob) return;
         const file = new File([blob], `camera-scan-${Date.now()}.jpg`, { type: 'image/jpeg' });
 
-        const res = await onCaptureFile(file, { isAuto });
+        const res = await onCaptureFileRef.current(file, { isAuto });
         if (res === true || res?.ok) {
           triggerSuccessFeedback();
           stopCamera();
-          onClose?.();
+          onCloseRef.current?.();
           return;
         }
 
@@ -155,18 +172,51 @@ const LiveScannerModal = ({
         setSubmitting(false);
       }
     },
-    [onCaptureFile, onClose, stopCamera, triggerSuccessFeedback],
+    [stopCamera, triggerSuccessFeedback],
   );
 
-  const startCamera = useCallback(async () => {
+  const clearPreview = useCallback(() => {
+    setCapturedPreview((prev) => {
+      if (prev?.previewUrl) {
+        try {
+          URL.revokeObjectURL(prev.previewUrl);
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    });
+  }, []);
+
+  const captureFullFrameFile = useCallback(
+    async (side = 'front') => {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        return null;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (!blob) return null;
+      return new File([blob], `cccd-${side}-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    },
+    [],
+  );
+
+  const startCamera = useCallback(async (overrideSide) => {
     stopCamera();
     setCameraError(null);
     setAutoPaused(false);
     attemptsRef.current = 0;
     setAttemptCount(0);
+    const activeSide = overrideSide || cccdSideRef.current;
     setStatusText(
       mode === 'cccd-qr'
-        ? 'Đưa mã QR trên góc phải CCCD vào khung hình...'
+        ? buildCccdSidePrompt(activeSide).statusText
         : 'Đưa dãy số đồng hồ vào khung chữ nhật ở giữa...',
     );
 
@@ -185,10 +235,28 @@ const LiveScannerModal = ({
         audio: false,
       });
 
+      if (!openRef.current) {
+        stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch {
+            // ignore
+          }
+        });
+        return;
+      }
+
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+
+      // Đợi phần tử <video> mount xong trong Antd Modal portal
+      let video = videoRef.current;
+      if (!video) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        video = videoRef.current;
+      }
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
       }
 
       const [track] = stream.getVideoTracks();
@@ -202,23 +270,31 @@ const LiveScannerModal = ({
       const msg =
         err?.name === 'NotAllowedError'
           ? 'Bạn chưa cấp quyền truy cập Camera. Vui lòng cho phép quyền Camera hoặc dùng nút chụp ảnh bên dưới.'
-          : 'Không thể khởi động Camera trực tiếp trên thiết bị này. Bạn vẫn có thể chụp hoặc chọn ảnh thủ công.';
+          : err?.name === 'NotReadableError'
+            ? 'Camera đang được sử dụng hoặc chưa kịp giải phóng. Vui lòng thử bấm Thử lại hoặc chụp ảnh bên dưới.'
+            : 'Không thể khởi động Camera trực tiếp trên thiết bị này. Bạn vẫn có thể chụp hoặc chọn ảnh thủ công.';
       setCameraError(msg);
     }
   }, [mode, stopCamera]);
 
   useEffect(() => {
     if (open) {
-      startCamera();
+      cccdSideRef.current = 'front';
+      setCccdSide('front');
+      clearPreview();
+      startCamera('front');
     } else {
       stopCamera();
+      clearPreview();
     }
-    return () => stopCamera();
-  }, [open, startCamera, stopCamera]);
+    return () => {
+      stopCamera();
+    };
+  }, [open, startCamera, stopCamera, clearPreview]);
 
   // Vòng lặp quét tự động khi camera đã sẵn sàng
   useEffect(() => {
-    if (!open || !cameraReady || autoPaused) {
+    if (!open || !cameraReady || autoPaused || capturedPreview) {
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
@@ -227,10 +303,11 @@ const LiveScannerModal = ({
     }
 
     const intervalMs = mode === 'cccd-qr' ? QR_SCAN_INTERVAL_MS : METER_SCAN_INTERVAL_MS;
-    timerRef.current = setInterval(() => {
+    timerRef.current = setInterval(async () => {
       if (busyRef.current) return;
 
       if (mode === 'cccd-qr') {
+        if (cccdSide !== 'front') return;
         const video = videoRef.current;
         const canvas = canvasRef.current;
         if (!video || !canvas || video.readyState < 2 || !video.videoWidth) return;
@@ -244,10 +321,25 @@ const LiveScannerModal = ({
         if (code?.data) {
           const parsed = parseCccdQrPayload(code.data);
           if (parsed) {
-            triggerSuccessFeedback();
-            stopCamera();
-            onQrSuccess?.(parsed);
-            onClose?.();
+            busyRef.current = true;
+            try {
+              const capturedFile = await captureFullFrameFile('front');
+              triggerSuccessFeedback();
+              stopCamera();
+              if (enableTwoSideCccd && capturedFile) {
+                setCapturedPreview({
+                  side: 'front',
+                  file: capturedFile,
+                  previewUrl: URL.createObjectURL(capturedFile),
+                  parsed,
+                });
+              } else {
+                onQrSuccessRef.current?.(parsed, capturedFile);
+                onCloseRef.current?.();
+              }
+            } finally {
+              busyRef.current = false;
+            }
           }
         }
         return;
@@ -273,13 +365,15 @@ const LiveScannerModal = ({
     open,
     cameraReady,
     autoPaused,
+    capturedPreview,
     mode,
+    cccdSide,
+    enableTwoSideCccd,
+    captureFullFrameFile,
     captureCropBlob,
     sendCanvasToOcr,
     triggerSuccessFeedback,
     stopCamera,
-    onQrSuccess,
-    onClose,
   ]);
 
   const handleToggleTorch = async () => {
@@ -296,6 +390,41 @@ const LiveScannerModal = ({
 
   const handleManualCapture = async () => {
     if (busyRef.current) return;
+    if (mode === 'cccd-qr' && cccdSide === 'back') {
+      const file = await captureFullFrameFile('back');
+      if (!file) return;
+      triggerSuccessFeedback();
+      stopCamera();
+      setCapturedPreview({
+        side: 'back',
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
+      return;
+    }
+    if (mode === 'cccd-qr' && enableTwoSideCccd) {
+      const file = await captureFullFrameFile('front');
+      if (!file) return;
+      if (onCaptureFileRef.current) {
+        setSubmitting(true);
+        try {
+          const res = await onCaptureFileRef.current(file, { isAuto: false, side: 'front', deferClose: true });
+          if (res === true || res?.ok) {
+            triggerSuccessFeedback();
+            stopCamera();
+            setCapturedPreview({
+              side: 'front',
+              file,
+              previewUrl: URL.createObjectURL(file),
+              parsed: res?.parsed || null,
+            });
+          }
+        } finally {
+          setSubmitting(false);
+        }
+      }
+      return;
+    }
     const cap = captureCropBlob();
     if (!cap) return;
     await sendCanvasToOcr(cap.canvas, { isAuto: false });
@@ -304,18 +433,68 @@ const LiveScannerModal = ({
   const handleFallbackFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !onCaptureFile) return;
+    if (!file) return;
+    if (mode === 'cccd-qr' && cccdSide === 'back') {
+      triggerSuccessFeedback();
+      stopCamera();
+      setCapturedPreview({
+        side: 'back',
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
+      return;
+    }
+    if (!onCaptureFileRef.current) return;
     setSubmitting(true);
     try {
-      const res = await onCaptureFile(file, { isAuto: false });
+      const res = await onCaptureFileRef.current(file, { isAuto: false, side: cccdSide, deferClose: enableTwoSideCccd });
       if (res === true || res?.ok) {
         triggerSuccessFeedback();
         stopCamera();
-        onClose?.();
+        if (enableTwoSideCccd && mode === 'cccd-qr') {
+          setCapturedPreview({
+            side: 'front',
+            file,
+            previewUrl: URL.createObjectURL(file),
+            parsed: res?.parsed || null,
+          });
+        } else {
+          onCloseRef.current?.();
+        }
       }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleConfirmFront = (goToBack) => {
+    if (!capturedPreview) return;
+    const { parsed, file } = capturedPreview;
+    if (parsed) {
+      onQrSuccessRef.current?.(parsed, file);
+    }
+    clearPreview();
+    if (goToBack) {
+      cccdSideRef.current = 'back';
+      setCccdSide('back');
+      startCamera('back');
+    } else {
+      onCloseRef.current?.();
+    }
+  };
+
+  const handleConfirmBack = () => {
+    if (!capturedPreview) return;
+    const { file } = capturedPreview;
+    onBackCapturedRef.current?.(file);
+    clearPreview();
+    onCloseRef.current?.();
+  };
+
+  const handleRetake = () => {
+    const side = capturedPreview?.side || cccdSide;
+    clearPreview();
+    startCamera(side);
   };
 
   return (
@@ -330,99 +509,186 @@ const LiveScannerModal = ({
       title={
         <Space size={8}>
           {mode === 'cccd-qr' ? <QrCode size={18} color="#0F766E" /> : <Camera size={18} color="#0F766E" />}
-          <span>{title || (mode === 'cccd-qr' ? 'Quét CCCD bằng Camera' : 'Quét chỉ số đồng hồ bằng Camera')}</span>
+          <span>
+            {mode === 'cccd-qr' && enableTwoSideCccd
+              ? (cccdSide === 'back' ? 'Chụp mặt sau CCCD' : (title || 'Quét & Chụp mặt trước CCCD'))
+              : (title || (mode === 'cccd-qr' ? 'Quét CCCD bằng Camera' : 'Quét chỉ số đồng hồ bằng Camera'))}
+          </span>
         </Space>
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {cameraError ? (
-          <Alert type="warning" showIcon message="Không dùng được Camera trực tiếp" description={cameraError} />
-        ) : (
-          <div
-            style={{
-              position: 'relative',
-              width: '100%',
-              aspectRatio: '4 / 3',
-              background: '#0F172A',
-              borderRadius: 12,
-              overflow: 'hidden',
-            }}
-          >
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        {capturedPreview ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Alert
+              type="success"
+              showIcon
+              icon={<CheckCircle2 size={18} />}
+              message={
+                capturedPreview.side === 'front'
+                  ? 'Đã chụp ảnh mặt trước CCCD — Vui lòng kiểm tra lại'
+                  : 'Đã chụp ảnh mặt sau CCCD — Vui lòng kiểm tra lại'
+              }
+              description={
+                capturedPreview.parsed ? (
+                  <div style={{ fontSize: 13, marginTop: 2 }}>
+                    <strong>{capturedPreview.parsed.name}</strong> · Số CCCD: <strong>{capturedPreview.parsed.cccdNumber}</strong>
+                    {capturedPreview.parsed.dob ? ` · Ngày sinh: ${capturedPreview.parsed.dob}` : ''}
+                  </div>
+                ) : (
+                  'Kiểm tra ảnh rõ nét, đầy đủ 4 góc thẻ trước khi xác nhận.'
+                )
+              }
             />
-            {/* Viewfinder overlay */}
             <div
-              aria-hidden="true"
               style={{
-                position: 'absolute',
-                inset: 0,
+                width: '100%',
+                maxHeight: '46vh',
+                borderRadius: 12,
+                overflow: 'hidden',
+                border: '1px solid #CBD5E1',
+                background: '#0F172A',
                 display: 'flex',
-                alignItems: 'center',
                 justifyContent: 'center',
-                pointerEvents: 'none',
               }}
             >
-              <div
-                style={{
-                  width: mode === 'meter-ocr' ? '78%' : '68%',
-                  height: mode === 'meter-ocr' ? '36%' : '62%',
-                  border: `2.5px solid ${autoPaused ? '#F59E0B' : '#2DD4BF'}`,
-                  borderRadius: 12,
-                  boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.42)',
-                }}
+              <img
+                src={capturedPreview.previewUrl}
+                alt={capturedPreview.side === 'front' ? 'Xem trước ảnh CCCD mặt trước' : 'Xem trước ảnh CCCD mặt sau'}
+                style={{ width: '100%', maxHeight: '46vh', objectFit: 'contain', display: 'block' }}
               />
             </div>
-            {/* Top status pill */}
-            <div
-              role="status"
-              aria-live="polite"
-              style={{
-                position: 'absolute',
-                left: 12,
-                right: 12,
-                bottom: 12,
-                background: 'rgba(15, 23, 42, 0.82)',
-                color: '#F8FAFC',
-                padding: '8px 12px',
-                borderRadius: 8,
-                fontSize: 13,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <span>{statusText}</span>
-              {mode === 'meter-ocr' && attemptCount > 0 && (
-                <Tag color={autoPaused ? 'orange' : 'cyan'} style={{ margin: 0 }}>
-                  {attemptCount}/{AUTO_METER_MAX_ATTEMPTS}
-                </Tag>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
+              <Button icon={<RotateCcw size={16} />} onClick={handleRetake} style={{ minHeight: 44 }}>
+                Chụp lại
+              </Button>
+              {capturedPreview.side === 'front' ? (
+                <Space size={8} wrap>
+                  <Button onClick={() => handleConfirmFront(false)} style={{ minHeight: 44 }}>
+                    Lấy ảnh này &amp; Xong
+                  </Button>
+                  <Button
+                    type="primary"
+                    icon={<Camera size={16} />}
+                    onClick={() => handleConfirmFront(true)}
+                    style={{ minHeight: 44 }}
+                  >
+                    Lấy ảnh này &amp; Chụp mặt sau
+                  </Button>
+                </Space>
+              ) : (
+                <Button
+                  type="primary"
+                  icon={<CheckCircle2 size={16} />}
+                  onClick={handleConfirmBack}
+                  style={{ minHeight: 44 }}
+                >
+                  Xác nhận lấy ảnh mặt sau
+                </Button>
               )}
             </div>
           </div>
-        )}
-
-        <canvas ref={canvasRef} style={{ display: 'none' }} />
-
-        {/* Điều khiển thao tác chạm lớn (>= 44px) cho di động */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
-          <Space size={10} wrap>
-            {cameraReady && (
-              <Button
-                type={autoPaused ? 'primary' : 'default'}
-                icon={<Camera size={16} />}
-                loading={submitting}
-                onClick={handleManualCapture}
-                style={{ minHeight: 44 }}
+        ) : (
+          <>
+            {cameraError ? (
+              <Alert type="warning" showIcon message="Không dùng được Camera trực tiếp" description={cameraError} />
+            ) : (
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  aspectRatio: mode === 'meter-ocr' ? '16 / 10' : '4 / 3',
+                  maxHeight: '50vh',
+                  background: '#0F172A',
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                }}
               >
-                {mode === 'cccd-qr' ? 'Chụp gửi AI' : 'Chụp thủ công'}
-              </Button>
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+                {/* Viewfinder overlay */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: mode === 'meter-ocr' ? '78%' : '78%',
+                      height: mode === 'meter-ocr' ? '36%' : '62%',
+                      border: `2.5px solid ${autoPaused ? '#F59E0B' : '#2DD4BF'}`,
+                      borderRadius: 12,
+                      boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.42)',
+                    }}
+                  />
+                </div>
+                {/* Top status pill */}
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    position: 'absolute',
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    background: 'rgba(15, 23, 42, 0.82)',
+                    color: '#F8FAFC',
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <span>{statusText}</span>
+                  {mode === 'meter-ocr' && attemptCount > 0 && (
+                    <Tag color={autoPaused ? 'orange' : 'cyan'} style={{ margin: 0 }}>
+                      {attemptCount}/{AUTO_METER_MAX_ATTEMPTS}
+                    </Tag>
+                  )}
+                </div>
+              </div>
             )}
+
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+            {/* Điều khiển thao tác chạm lớn (>= 44px) cho di động */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
+              <Space size={10} wrap>
+                {cameraReady && (
+                  <Button
+                    type={mode === 'cccd-qr' && cccdSide === 'back' ? 'primary' : (autoPaused ? 'primary' : 'default')}
+                    icon={<Camera size={16} />}
+                    loading={submitting}
+                    onClick={handleManualCapture}
+                    style={{ minHeight: 44 }}
+                  >
+                    {mode === 'cccd-qr'
+                      ? (cccdSide === 'back' ? 'Chụp mặt sau' : 'Chụp gửi AI')
+                      : 'Chụp thủ công'}
+                  </Button>
+                )}
+                {mode === 'cccd-qr' && enableTwoSideCccd && cccdSide === 'back' && (
+                  <Button
+                    onClick={() => onCloseRef.current?.()}
+                    style={{ minHeight: 44 }}
+                  >
+                    Bỏ qua mặt sau
+                  </Button>
+                )}
             {autoPaused && cameraReady && (
               <Button
                 icon={<RefreshCw size={16} />}
@@ -488,6 +754,8 @@ const LiveScannerModal = ({
           style={{ display: 'none' }}
           onChange={handleFallbackFile}
         />
+          </>
+        )}
       </div>
     </Modal>
   );

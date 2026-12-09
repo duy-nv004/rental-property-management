@@ -5,6 +5,7 @@ import { FileSignature, Plus, Eye, UploadCloud, Printer, UserPlus, RotateCcw, Tr
 import { useLocation } from 'react-router-dom';
 import PageHeader from '../../components/admin/PageHeader';
 import LiveScannerModal from '../../components/LiveScannerModal';
+import { toAntdUploadFile } from '../../utils/scannerUtils';
 import contractService from '../../services/contractService';
 import buildingService from '../../services/buildingService';
 import authService from '../../services/authService';
@@ -361,7 +362,7 @@ const ContractManager = () => {
         } else {
           message.success('AI quét trích xuất thông tin Căn cước công dân thành công!');
         }
-        return { ok: true };
+        return { ok: true, parsed: ocrResult.data };
       } else {
         message.warning('AI không tìm thấy thông tin phù hợp, vui lòng nhập thủ công.');
         return { ok: false, status: 422 };
@@ -1660,77 +1661,88 @@ const ContractManager = () => {
             Xác nhận thanh lý
           </Button>
         ]}
-        width={560}
+        width={settlement ? 880 : 580}
         centered
         destroyOnHidden
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
       >
-        <p className="cell-sub">
+        <p className="cell-sub" style={{ marginBottom: 12 }}>
           Tiền phòng tháng cuối được tính tròn tháng hoặc theo ngày tùy chính sách hợp đồng. Nếu tháng trả phòng chưa có hóa đơn,
           nhập chỉ số cuối để hệ thống xuất hóa đơn tháng cuối. Hoàn cọc = cọc − hóa đơn chưa trả − hư hỏng.
         </p>
-        <Form form={terminateForm} layout="vertical" requiredMark={false} className="modal-form" onValuesChange={(changed, all) => { setAllowDebtChecked(Boolean(all.allowDebt)); if (!('allowDebt' in changed)) setSettlement(null); }}>
-          <Row gutter={12}>
-            <Col xs={24} sm={12}>
-              <Form.Item name="terminationDate" label="Ngày trả phòng" rules={[{ required: true, message: 'Chọn ngày trả phòng!' }]}>
-                <DatePicker className="w-full" format="DD/MM/YYYY" allowClear={false} />
+        <Row gutter={[16, 12]}>
+          <Col xs={24} md={settlement ? 12 : 24}>
+            <Form form={terminateForm} layout="vertical" requiredMark={false} className="modal-form" onValuesChange={(changed, all) => { setAllowDebtChecked(Boolean(all.allowDebt)); if (!('allowDebt' in changed)) setSettlement(null); }}>
+              <Row gutter={12}>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="terminationDate" label="Ngày trả phòng" rules={[{ required: true, message: 'Chọn ngày trả phòng!' }]}>
+                    <DatePicker className="w-full" format="DD/MM/YYYY" allowClear={false} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="damageAmount" label="Tiền hư hỏng">
+                    <InputNumber className="w-full" min={0} step={10000} formatter={numFormatter} parser={numParser} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="finalElectricity" label="Chỉ số điện cuối">
+                    <InputNumber className="w-full" min={0} precision={0} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="finalWater" label="Chỉ số nước cuối">
+                    <InputNumber className="w-full" min={0} precision={0} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={12}>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="forfeit" valuePropName="checked" style={{ marginBottom: 6 }}>
+                    <Checkbox>Mất cọc (trả sớm không báo trước)</Checkbox>
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="allowDebt" valuePropName="checked" style={{ marginBottom: 6 }}>
+                    <Checkbox>Thanh lý & ghi nợ phần thiếu</Checkbox>
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Form.Item name="note" label="Ghi chú" style={{ marginBottom: 0 }}>
+                <Input.TextArea rows={2} maxLength={500} />
               </Form.Item>
-            </Col>
-            <Col xs={24} sm={12}>
-              <Form.Item name="damageAmount" label="Tiền hư hỏng">
-                <InputNumber className="w-full" min={0} step={10000} formatter={numFormatter} parser={numParser} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12}>
-              <Form.Item name="finalElectricity" label="Chỉ số điện cuối">
-                <InputNumber className="w-full" min={0} precision={0} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12}>
-              <Form.Item name="finalWater" label="Chỉ số nước cuối">
-                <InputNumber className="w-full" min={0} precision={0} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="forfeit" valuePropName="checked" style={{ marginBottom: 4 }}>
-            <Checkbox>Mất cọc (khách trả phòng sớm không báo trước)</Checkbox>
-          </Form.Item>
-          <Form.Item name="allowDebt" valuePropName="checked">
-            <Checkbox>Thanh lý và ghi nợ phần còn thiếu (khi công nợ vượt tiền cọc)</Checkbox>
-          </Form.Item>
-          <Form.Item name="note" label="Ghi chú">
-            <Input.TextArea rows={2} maxLength={500} />
-          </Form.Item>
-        </Form>
+            </Form>
+          </Col>
 
-        {settlement && (
-          <>
-            {settlement.needsReadings && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }}
-                message="Tháng trả phòng chưa có hóa đơn: khi xác nhận, hệ thống ghi chỉ số cuối và xuất hóa đơn tháng cuối rồi cấn trừ vào cọc." />
-            )}
-            <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label="Cọc đang giữ">{formatVND(settlement.held)}</Descriptions.Item>
-              <Descriptions.Item label="Hóa đơn chưa trả">
-                {settlement.unpaidInvoices.length === 0 ? 'Không có' : settlement.unpaidInvoices.map((i) => (
-                  <div key={i.id}>Hóa đơn #{i.id} ({i.month}/{i.year}): {formatVND(i.totalAmount)}</div>
-                ))}
-              </Descriptions.Item>
-              {settlement.finalInvoiceEstimate !== null && settlement.finalInvoiceEstimate !== undefined && (
-                <Descriptions.Item label="Hóa đơn tháng cuối (ước tính)">{formatVND(settlement.finalInvoiceEstimate)}</Descriptions.Item>
+          {settlement && (
+            <Col xs={24} md={12}>
+              {settlement.needsReadings && (
+                <Alert type="info" showIcon style={{ marginBottom: 10 }}
+                  message="Tháng trả phòng chưa có hóa đơn: khi xác nhận, hệ thống ghi chỉ số cuối và xuất hóa đơn tháng cuối rồi cấn trừ vào cọc." />
               )}
-              {Number(settlement.pendingRepairFee) > 0 && (
-                <Descriptions.Item label="Phí sửa chữa chờ kết chuyển">{formatVND(settlement.pendingRepairFee)}</Descriptions.Item>
-              )}
-              <Descriptions.Item label="Tiền hư hỏng">{formatVND(settlement.damageAmount)}</Descriptions.Item>
-              <Descriptions.Item label="Tổng khấu trừ">{formatVND(settlement.deduct)}</Descriptions.Item>
-              <Descriptions.Item label="Hoàn lại cho khách"><b>{formatVND(settlement.refund)}</b>{settlement.forfeit ? ' (mất cọc)' : ''}</Descriptions.Item>
-              {Number(settlement.outstandingAmount) > 0 && (
-                <Descriptions.Item label="Công nợ còn thiếu sau cấn trừ"><b style={{ color: '#cf1322' }}>{formatVND(settlement.outstandingAmount)}</b></Descriptions.Item>
-              )}
-            </Descriptions>
-            {settlement.blocked && <Alert type="error" showIcon style={{ marginTop: 12 }} message={settlement.blockMessage} />}
-          </>
-        )}
+              <Descriptions bordered size="small" column={1}>
+                <Descriptions.Item label="Cọc đang giữ">{formatVND(settlement.held)}</Descriptions.Item>
+                <Descriptions.Item label="Hóa đơn chưa trả">
+                  {settlement.unpaidInvoices.length === 0 ? 'Không có' : settlement.unpaidInvoices.map((i) => (
+                    <div key={i.id}>Hóa đơn #{i.id} ({i.month}/{i.year}): {formatVND(i.totalAmount)}</div>
+                  ))}
+                </Descriptions.Item>
+                {settlement.finalInvoiceEstimate !== null && settlement.finalInvoiceEstimate !== undefined && (
+                  <Descriptions.Item label="Hóa đơn tháng cuối (ước tính)">{formatVND(settlement.finalInvoiceEstimate)}</Descriptions.Item>
+                )}
+                {Number(settlement.pendingRepairFee) > 0 && (
+                  <Descriptions.Item label="Phí sửa chữa chờ kết chuyển">{formatVND(settlement.pendingRepairFee)}</Descriptions.Item>
+                )}
+                <Descriptions.Item label="Tiền hư hỏng">{formatVND(settlement.damageAmount)}</Descriptions.Item>
+                <Descriptions.Item label="Tổng khấu trừ">{formatVND(settlement.deduct)}</Descriptions.Item>
+                <Descriptions.Item label="Hoàn lại cho khách"><b>{formatVND(settlement.refund)}</b>{settlement.forfeit ? ' (mất cọc)' : ''}</Descriptions.Item>
+                {Number(settlement.outstandingAmount) > 0 && (
+                  <Descriptions.Item label="Công nợ còn thiếu sau cấn trừ"><b style={{ color: '#cf1322' }}>{formatVND(settlement.outstandingAmount)}</b></Descriptions.Item>
+                )}
+              </Descriptions>
+              {settlement.blocked && <Alert type="error" showIcon style={{ marginTop: 10 }} message={settlement.blockMessage} />}
+            </Col>
+          )}
+        </Row>
       </Modal>
 
       {/* MODAL NGƯỜI Ở CÙNG & TẠM TRÚ (C6) */}
@@ -1810,18 +1822,39 @@ const ContractManager = () => {
       <LiveScannerModal
         open={cccdScannerOpen}
         mode="cccd-qr"
+        enableTwoSideCccd
         title="Quét nhanh CCCD bằng Camera"
         onClose={() => setCccdScannerOpen(false)}
-        onQrSuccess={(parsed) => {
+        onQrSuccess={(parsed, capturedFile) => {
+          const frontItem = toAntdUploadFile(capturedFile);
           form.setFieldsValue({
             tenantName: parsed.name || form.getFieldValue('tenantName') || '',
             tenantCccd: parsed.cccdNumber || form.getFieldValue('tenantCccd') || '',
             tenantDob: parsed.dob || form.getFieldValue('tenantDob') || '',
             tenantHometown: parsed.hometown || form.getFieldValue('tenantHometown') || '',
+            ...(frontItem ? { cccdFront: [frontItem] } : {}),
           });
-          message.success('Đã đọc thông tin từ mã QR CCCD!');
+          message.success(
+            frontItem
+              ? 'Đã đọc thông tin QR và lưu ảnh CCCD mặt trước!'
+              : 'Đã đọc thông tin từ mã QR CCCD!',
+          );
         }}
-        onCaptureFile={(file) => handleCccdUpload(file)}
+        onBackCaptured={(file) => {
+          const backItem = toAntdUploadFile(file);
+          if (backItem) {
+            form.setFieldsValue({ cccdBack: [backItem] });
+            message.success('Đã lưu ảnh CCCD mặt sau vào hợp đồng!');
+          }
+        }}
+        onCaptureFile={async (file, opts) => {
+          const res = await handleCccdUpload(file);
+          if (res?.ok && opts?.side !== 'back') {
+            const frontItem = toAntdUploadFile(file);
+            if (frontItem) form.setFieldsValue({ cccdFront: [frontItem] });
+          }
+          return res;
+        }}
       />
     </div>
   );

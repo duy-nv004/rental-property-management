@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Button,
+  Col,
   DatePicker,
   Form,
   Input,
   Modal,
   Result,
+  Row,
   Spin,
   Tag,
   message,
@@ -690,7 +692,7 @@ const PublicRoomDetail = () => {
         open={viewingOpen}
         onCancel={() => { setViewingOpen(false); setViewingResult(null); }}
         footer={null}
-        width={500}
+        width={640}
         centered
         destroyOnHidden
       >
@@ -735,48 +737,62 @@ const PublicRoomDetail = () => {
           </div>
         ) : (
           <Form form={viewingForm} layout="vertical" onFinish={handleViewingSubmit} requiredMark={false}>
-            <Form.Item
-              name="guestName"
-              label="Họ và tên"
-              rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
-            >
-              <Input size="large" placeholder="Nguyễn Văn A" />
-            </Form.Item>
-            <Form.Item
-              name="guestPhone"
-              label="Số điện thoại"
-              rules={[
-                { required: true, message: 'Vui lòng nhập số điện thoại!' },
-                VN_PHONE_RULE,
-              ]}
-            >
-              <Input size="large" inputMode="numeric" placeholder="0912345678" />
-            </Form.Item>
-            <Form.Item name="guestEmail" label="Email (tùy chọn)" rules={[{ type: 'email', message: 'Email không đúng định dạng!' }]}>
-              <Input size="large" placeholder="email@example.com" />
-            </Form.Item>
-            <Form.Item name="viewingDate" label="Thời gian dự kiến xem phòng">
-              <DatePicker
-                size="large"
-                showTime={{ format: 'HH:mm' }}
-                format="DD/MM/YYYY HH:mm"
-                placeholder="Chọn ngày và giờ xem phòng"
-                disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
-                style={{ width: '100%' }}
-              />
-            </Form.Item>
-            {!loggedIn && (
-              <Form.Item
-                name="password"
-                label="Mật khẩu tài khoản người thuê (tùy chọn)"
-                extra="Dùng SĐT và mật khẩu này để đăng nhập xem lịch hẹn & ký hợp đồng sau."
-              >
-                <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
-              </Form.Item>
-            )}
-            <Form.Item name="note" label="Ghi chú cho chủ nhà">
-              <Input.TextArea rows={2} placeholder="Ví dụ: Mình muốn xem phòng vào cuối tuần buổi sáng" />
-            </Form.Item>
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="guestName"
+                  label="Họ và tên"
+                  rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
+                >
+                  <Input size="large" placeholder="Nguyễn Văn A" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="guestPhone"
+                  label="Số điện thoại"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập số điện thoại!' },
+                    VN_PHONE_RULE,
+                  ]}
+                >
+                  <Input size="large" inputMode="numeric" placeholder="0912345678" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item name="guestEmail" label="Email (tùy chọn)" rules={[{ type: 'email', message: 'Email không đúng định dạng!' }]}>
+                  <Input size="large" placeholder="email@example.com" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item name="viewingDate" label="Thời gian dự kiến xem phòng">
+                  <DatePicker
+                    size="large"
+                    showTime={{ format: 'HH:mm' }}
+                    format="DD/MM/YYYY HH:mm"
+                    placeholder="Chọn ngày và giờ xem phòng"
+                    disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+              </Col>
+              {!loggedIn && (
+                <Col xs={24} sm={12}>
+                  <Form.Item
+                    name="password"
+                    label="Mật khẩu tài khoản (tùy chọn)"
+                    extra="Dùng SĐT và mật khẩu để xem lịch hẹn & ký hợp đồng."
+                  >
+                    <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
+                  </Form.Item>
+                </Col>
+              )}
+              <Col xs={24} sm={loggedIn ? 24 : 12}>
+                <Form.Item name="note" label="Ghi chú cho chủ nhà">
+                  <Input.TextArea rows={2} placeholder="Ví dụ: Mình muốn xem phòng vào cuối tuần buổi sáng" />
+                </Form.Item>
+              </Col>
+            </Row>
             <Button
               type="primary"
               htmlType="submit"
@@ -797,7 +813,7 @@ const PublicRoomDetail = () => {
         open={depositOpen}
         onCancel={() => { setDepositOpen(false); setDepositSession(null); }}
         footer={null}
-        width={520}
+        width={640}
         centered
         destroyOnHidden
       >
@@ -806,44 +822,64 @@ const PublicRoomDetail = () => {
             <Alert
               type="info"
               showIcon
-              style={{ marginBottom: 16 }}
+              style={{ marginBottom: 14 }}
               title={`Số tiền cọc giữ phòng: ${formatVND(depositAmount)}`}
               description="Sau khi thanh toán qua VietQR thành công, hệ thống tự động giữ phòng và mở bước lập hợp đồng thuê."
             />
-            <Form.Item
-              name="guestName"
-              label="Họ và tên người thuê"
-              rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
-            >
-              <Input size="large" placeholder="Nguyễn Văn A" />
-            </Form.Item>
-            <Form.Item
-              name="guestPhone"
-              label="Số điện thoại"
-              rules={[
-                { required: true, message: 'Vui lòng nhập số điện thoại!' },
-                VN_PHONE_RULE,
-              ]}
-            >
-              <Input size="large" inputMode="numeric" placeholder="0912345678" />
-            </Form.Item>
-            <Form.Item name="moveInDate" label="Ngày dự kiến dọn vào ở">
-              <DatePicker
-                size="large"
-                format="DD/MM/YYYY"
-                placeholder="Chọn ngày dự kiến dọn vào"
-                disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
-                style={{ width: '100%' }}
-              />
-            </Form.Item>
-            {!loggedIn && (
-              <Form.Item name="password" label="Mật khẩu tài khoản người thuê (tùy chọn)">
-                <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
-              </Form.Item>
-            )}
-            <Form.Item name="note" label="Ghi chú thêm">
-              <Input.TextArea rows={2} placeholder="Thông tin bổ sung cho chủ nhà (nếu có)" />
-            </Form.Item>
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="guestName"
+                  label="Họ và tên người thuê"
+                  rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
+                >
+                  <Input size="large" placeholder="Nguyễn Văn A" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="guestPhone"
+                  label="Số điện thoại"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập số điện thoại!' },
+                    VN_PHONE_RULE,
+                  ]}
+                >
+                  <Input size="large" inputMode="numeric" placeholder="0912345678" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item name="moveInDate" label="Ngày dự kiến dọn vào ở">
+                  <DatePicker
+                    size="large"
+                    format="DD/MM/YYYY"
+                    placeholder="Chọn ngày dự kiến dọn vào"
+                    disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+              </Col>
+              {!loggedIn ? (
+                <Col xs={24} sm={12}>
+                  <Form.Item name="password" label="Mật khẩu tài khoản (tùy chọn)">
+                    <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
+                  </Form.Item>
+                </Col>
+              ) : (
+                <Col xs={24} sm={12}>
+                  <Form.Item name="note" label="Ghi chú thêm">
+                    <Input size="large" placeholder="Thông tin bổ sung cho chủ nhà (nếu có)" />
+                  </Form.Item>
+                </Col>
+              )}
+              {!loggedIn && (
+                <Col xs={24}>
+                  <Form.Item name="note" label="Ghi chú thêm">
+                    <Input.TextArea rows={2} placeholder="Thông tin bổ sung cho chủ nhà (nếu có)" />
+                  </Form.Item>
+                </Col>
+              )}
+            </Row>
             <Button
               type="primary"
               htmlType="submit"
