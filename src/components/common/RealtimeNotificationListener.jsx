@@ -128,6 +128,15 @@ const RealtimeNotificationListener = () => {
         });
       });
 
+      eventSource.addEventListener('notification_created', (e) => {
+        try {
+          const data = e.data ? JSON.parse(e.data) : {};
+          window.dispatchEvent(new CustomEvent('app:data-changed', { detail: { type: 'notification_created', data } }));
+        } catch (err) {
+          console.error('Error handling notification_created SSE:', err);
+        }
+      });
+
       eventSource.onerror = () => {
         // Trình duyệt tự động kết nối lại khi có mạng
       };

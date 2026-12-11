@@ -3,6 +3,7 @@ import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert } fro
 import { User, KeyRound, Save, Send, CheckCircle2, Smartphone } from 'lucide-react';
 import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
+import TelegramCommandGuide from '../../components/common/TelegramCommandGuide';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
 
 const LandlordProfile = () => {
@@ -213,12 +214,15 @@ const LandlordProfile = () => {
             style={{ marginTop: 20 }}
           >
             {user.telegramChatId ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
-                <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
-                <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
-                  Đã liên kết Telegram (ID: {user.telegramChatId})
-                </span>
-              </div>
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                  <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
+                  <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
+                    Đã liên kết Telegram (ID: {user.telegramChatId})
+                  </span>
+                </div>
+                <TelegramCommandGuide role="landlord" />
+              </>
             ) : (
               <>
                 <Alert

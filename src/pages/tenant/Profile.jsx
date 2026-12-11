@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, Button, Avatar, Row, Col, Alert, Form, Input, Divider, message, Spin, List, Tag, Modal, Select, Space } from 'antd';
 import { Phone, Mail, CreditCard, Send, CheckCircle2, Lock, KeyRound, Smartphone } from 'lucide-react';
 import PageHeader from '../../components/admin/PageHeader';
+import TelegramCommandGuide from '../../components/common/TelegramCommandGuide';
 import '../../styles/tenant.css';
 import tenantService from '../../services/tenantService';
 import authService from '../../services/authService';
@@ -178,10 +179,13 @@ const TenantProfile = () => {
             title={<span className="card-title"><Send size={18} color="#0F766E" aria-hidden="true" /> Thông báo qua Telegram</span>}
           >
             {profile?.telegramChatId ? (
-              <div className="status-ok" role="status">
-                <CheckCircle2 size={16} color="#16A34A" aria-hidden="true" />
-                <span className="status-ok-text">Đã liên kết Telegram thành công</span>
-              </div>
+              <>
+                <div className="status-ok" role="status">
+                  <CheckCircle2 size={16} color="#16A34A" aria-hidden="true" />
+                  <span className="status-ok-text">Đã liên kết Telegram thành công</span>
+                </div>
+                <TelegramCommandGuide role="tenant" />
+              </>
             ) : (
               <>
                 <Alert
