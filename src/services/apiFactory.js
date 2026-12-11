@@ -62,6 +62,7 @@ export const createBuildingService = (http) => ({
   getQuotaStatus: () => http.get('/manage/quota-status'),
   updateQuotaSelection: (payload) => http.post('/manage/quota-selection', payload),
   syncMeterReadings: (payload) => http.post('/manage/meter-readings/sync', payload),
+  notifyMeterTelegram: (payload) => http.post('/manage/meter-readings/notify-telegram', payload),
   getTenants: () => http.get('/manage/tenants'),
   updateTenant: (id, payload) => http.put(`/manage/tenants/${id}`, payload),
   resetTenantPassword: (id) => http.post(`/manage/tenants/${id}/reset-password`),

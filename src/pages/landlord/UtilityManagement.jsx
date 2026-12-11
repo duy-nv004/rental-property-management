@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Table, Select, InputNumber, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
-import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle } from 'lucide-react';
+import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle, Send } from 'lucide-react';
 import buildingService from '../../services/buildingService';
 import invoiceService from '../../services/invoiceService';
 import aiService from '../../services/aiService';
@@ -25,6 +25,7 @@ const UtilityManagement = () => {
   const [savingRoomId, setSavingRoomId] = useState(null);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkInvoiceLoading, setBulkInvoiceLoading] = useState(false);
+  const [telegramNotifying, setTelegramNotifying] = useState(false);
   const [bulkInvoiceSummary, setBulkInvoiceSummary] = useState(null);
 
   const [invoiceResult, setInvoiceResult] = useState(null);
@@ -488,6 +489,27 @@ const UtilityManagement = () => {
               onClick={handleBulkGenerateInvoices}
             >
               Xuất hóa đơn hàng loạt
+            </Button>
+            <Button
+              icon={<Send size={16} />}
+              loading={telegramNotifying}
+              disabled={!selectedBuildingId || filteredRooms.length === 0}
+              onClick={async () => {
+                setTelegramNotifying(true);
+                try {
+                  const res = await buildingService.notifyMeterTelegram({
+                    buildingId: selectedBuildingId,
+                    period: currentPeriod,
+                  });
+                  message.success(res.message || `Đã gửi nhắc chốt số qua Telegram cho ${res.sentCount || 0} phòng.`);
+                } catch (err) {
+                  message.error(err.response?.data?.message || 'Không thể gửi thông báo Telegram.');
+                } finally {
+                  setTelegramNotifying(false);
+                }
+              }}
+            >
+              Nhắc chốt số Telegram
             </Button>
           </div>
         }

@@ -1,16 +1,36 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert } from 'antd';
-import { User, KeyRound, Save, Send, CheckCircle2, Smartphone } from 'lucide-react';
+import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert, Select, Modal } from 'antd';
+import { User, KeyRound, Save, Send, CheckCircle2, Smartphone, Landmark } from 'lucide-react';
 import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
-import TelegramCommandGuide from '../../components/common/TelegramCommandGuide';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
+
+const BANK_OPTIONS = [
+  { value: 'MB', label: 'MB Bank (MB)' },
+  { value: 'VCB', label: 'Vietcombank (VCB)' },
+  { value: 'TCB', label: 'Techcombank (TCB)' },
+  { value: 'ACB', label: 'ACB' },
+  { value: 'BIDV', label: 'BIDV' },
+  { value: 'ICB', label: 'VietinBank (CTG)' },
+  { value: 'TPB', label: 'TPBank (TPB)' },
+  { value: 'VPB', label: 'VPBank (VPB)' },
+  { value: 'VIB', label: 'VIB' },
+  { value: 'MSB', label: 'MSB' },
+  { value: 'SHB', label: 'SHB' },
+  { value: 'OCB', label: 'OCB' },
+  { value: 'HDB', label: 'HDBank (HDB)' },
+  { value: 'STB', label: 'Sacombank (STB)' },
+  { value: 'VBA', label: 'Agribank (VBA)' },
+];
 
 const LandlordProfile = () => {
   const [profileForm] = Form.useForm();
+  const [bankForm] = Form.useForm();
   const [passwordForm] = Form.useForm();
   const [profileLoading, setProfileLoading] = useState(false);
+  const [bankLoading, setBankLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState({});
 
@@ -26,13 +46,18 @@ const LandlordProfile = () => {
         dob: response.dob || '',
         hometown: response.hometown || ''
       });
+      bankForm.setFieldsValue({
+        bankId: response.bankId || undefined,
+        bankAccount: response.bankAccount || '',
+        bankAccountName: response.bankAccountName || ''
+      });
     } catch (err) {
       console.error('Error fetching profile:', err);
       message.error('Không thể tải thông tin hồ sơ.');
     } finally {
       setLoading(false);
     }
-  }, [profileForm]);
+  }, [profileForm, bankForm]);
 
   useEffect(() => {
     fetchProfile();
@@ -64,6 +89,24 @@ const LandlordProfile = () => {
     }
   };
 
+  const handleUpdateBank = async (values) => {
+    setBankLoading(true);
+    try {
+      const response = await authService.updateProfile({
+        bankId: values.bankId,
+        bankAccount: values.bankAccount,
+        bankAccountName: values.bankAccountName
+      });
+      setUser((prev) => ({ ...prev, ...response }));
+      message.success('Lưu cấu hình tài khoản nhận tiền thành công!');
+    } catch (err) {
+      console.error('Error updating bank info:', err);
+      message.error(err.response?.data?.message || 'Không thể lưu tài khoản nhận tiền.');
+    } finally {
+      setBankLoading(false);
+    }
+  };
+
   const handleChangePassword = async (values) => {
     setPasswordLoading(true);
     try {
@@ -75,6 +118,7 @@ const LandlordProfile = () => {
       if (res?.token) localStorage.setItem('accessToken', res.token);
       message.success('Đổi mật khẩu thành công!');
       passwordForm.resetFields();
+      setPasswordModalOpen(false);
     } catch (err) {
       console.error('Error changing password:', err);
       const errMsg = err.response?.data?.message || 'Không thể đổi mật khẩu (hãy kiểm tra lại mật khẩu cũ).';
@@ -166,47 +210,64 @@ const LandlordProfile = () => {
         </Col>
 
         <Col xs={24} lg={12}>
-          <Card title={<span className="card-title"><KeyRound size={18} color="#0F766E" aria-hidden="true" /> Đổi mật khẩu</span>}>
-            <Form form={passwordForm} layout="vertical" onFinish={handleChangePassword} requiredMark={false}>
-              <Form.Item name="oldPassword" label="Mật khẩu hiện tại" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại!' }]}>
-                <Input.Password placeholder="••••••••" autoComplete="current-password" />
+          <Card title={<span className="card-title"><Landmark size={18} color="#0F766E" aria-hidden="true" /> Tài khoản nhận tiền (VietQR)</span>}>
+            <div style={{ fontSize: 13, color: '#64748B', marginBottom: 14 }}>
+              Tài khoản ngân hàng dùng để tạo mã VietQR thanh toán hóa đơn hàng tháng cho khách thuê.
+            </div>
+            <Form form={bankForm} layout="vertical" onFinish={handleUpdateBank} requiredMark={false}>
+              <Form.Item
+                name="bankId"
+                label="Ngân hàng"
+                rules={[{ required: true, message: 'Vui lòng chọn ngân hàng!' }]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn ngân hàng nhận tiền"
+                  options={BANK_OPTIONS}
+                />
               </Form.Item>
 
               <Form.Item
-                name="newPassword"
-                label="Mật khẩu mới"
-                extra="Tối thiểu 6 ký tự"
+                name="bankAccount"
+                label="Số tài khoản"
                 rules={[
-                  { required: true, message: 'Vui lòng nhập mật khẩu mới!' },
-                  { min: 6, message: 'Mật khẩu phải dài tối thiểu 6 ký tự!' }
+                  { required: true, message: 'Vui lòng nhập số tài khoản!' },
+                  { pattern: /^[0-9A-Za-z]{4,30}$/, message: 'Số tài khoản chỉ gồm chữ hoặc số (4-30 ký tự)!' }
                 ]}
               >
-                <Input.Password placeholder="••••••••" autoComplete="new-password" />
+                <Input placeholder="Ví dụ: 0383808466" inputMode="numeric" />
               </Form.Item>
 
               <Form.Item
-                name="confirmPassword"
-                label="Xác nhận mật khẩu mới"
-                dependencies={['newPassword']}
-                rules={[
-                  { required: true, message: 'Vui lòng xác nhận mật khẩu mới!' },
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (!value || getFieldValue('newPassword') === value) {
-                        return Promise.resolve();
-                      }
-                      return Promise.reject(new Error('Mật khẩu xác nhận không khớp!'));
-                    },
-                  }),
-                ]}
+                name="bankAccountName"
+                label="Tên chủ tài khoản"
+                rules={[{ required: true, message: 'Vui lòng nhập tên chủ tài khoản!' }]}
               >
-                <Input.Password placeholder="••••••••" autoComplete="new-password" />
+                <Input placeholder="Ví dụ: NGUYEN VAN DUY" />
               </Form.Item>
 
-              <Button type="primary" htmlType="submit" loading={passwordLoading} icon={<KeyRound size={16} />} block>
-                Cập nhật mật khẩu
+              <Button type="primary" htmlType="submit" loading={bankLoading} icon={<Save size={16} />} block>
+                Lưu tài khoản nhận tiền
               </Button>
             </Form>
+          </Card>
+
+          <Card
+            title={<span className="card-title"><KeyRound size={18} color="#0F766E" aria-hidden="true" /> Bảo mật tài khoản</span>}
+            style={{ marginTop: 20 }}
+          >
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 12 }}>
+              Thay đổi mật khẩu định kỳ để bảo vệ tài khoản chủ nhà và dữ liệu phòng trọ của bạn.
+            </div>
+            <Button
+              type="default"
+              block
+              icon={<KeyRound size={16} />}
+              onClick={() => setPasswordModalOpen(true)}
+            >
+              Đổi mật khẩu
+            </Button>
           </Card>
 
           <Card
@@ -214,15 +275,12 @@ const LandlordProfile = () => {
             style={{ marginTop: 20 }}
           >
             {user.telegramChatId ? (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
-                  <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
-                  <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
-                    Đã liên kết Telegram (ID: {user.telegramChatId})
-                  </span>
-                </div>
-                <TelegramCommandGuide role="landlord" />
-              </>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
+                <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
+                  Đã liên kết Telegram (ID: {user.telegramChatId})
+                </span>
+              </div>
             ) : (
               <>
                 <Alert
@@ -262,6 +320,58 @@ const LandlordProfile = () => {
           </Card>
         </Col>
       </Row>
+
+      <Modal
+        title={<span className="card-title"><KeyRound size={18} color="#0F766E" aria-hidden="true" /> Đổi mật khẩu</span>}
+        open={passwordModalOpen}
+        onCancel={() => {
+          setPasswordModalOpen(false);
+          passwordForm.resetFields();
+        }}
+        footer={null}
+        destroyOnHidden
+      >
+        <Form form={passwordForm} layout="vertical" onFinish={handleChangePassword} requiredMark={false} style={{ marginTop: 12 }}>
+          <Form.Item name="oldPassword" label="Mật khẩu hiện tại" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại!' }]}>
+            <Input.Password placeholder="••••••••" autoComplete="current-password" />
+          </Form.Item>
+
+          <Form.Item
+            name="newPassword"
+            label="Mật khẩu mới"
+            extra="Tối thiểu 6 ký tự"
+            rules={[
+              { required: true, message: 'Vui lòng nhập mật khẩu mới!' },
+              { min: 6, message: 'Mật khẩu phải dài tối thiểu 6 ký tự!' }
+            ]}
+          >
+            <Input.Password placeholder="••••••••" autoComplete="new-password" />
+          </Form.Item>
+
+          <Form.Item
+            name="confirmPassword"
+            label="Xác nhận mật khẩu mới"
+            dependencies={['newPassword']}
+            rules={[
+              { required: true, message: 'Vui lòng xác nhận mật khẩu mới!' },
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  if (!value || getFieldValue('newPassword') === value) {
+                    return Promise.resolve();
+                  }
+                  return Promise.reject(new Error('Mật khẩu xác nhận không khớp!'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password placeholder="••••••••" autoComplete="new-password" />
+          </Form.Item>
+
+          <Button type="primary" htmlType="submit" loading={passwordLoading} icon={<KeyRound size={16} />} block>
+            Cập nhật mật khẩu
+          </Button>
+        </Form>
+      </Modal>
     </div>
   );
 };
