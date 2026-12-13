@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Card, Button, Avatar, Row, Col, Alert, Form, Input, Divider, message, Spin, List, Tag, Modal, Select, Space } from 'antd';
-import { Phone, Mail, CreditCard, Send, CheckCircle2, Lock, KeyRound, Smartphone } from 'lucide-react';
+import { Card, Button, Avatar, Row, Col, Alert, Form, Input, Divider, message, Spin, List, Tag, Modal, Select, Space, Popconfirm } from 'antd';
+import { Phone, Mail, CreditCard, Send, CheckCircle2, Lock, KeyRound, Smartphone, Unlink } from 'lucide-react';
 import PageHeader from '../../components/admin/PageHeader';
 import '../../styles/tenant.css';
 import tenantService from '../../services/tenantService';
@@ -13,6 +13,7 @@ const TenantProfile = () => {
   const [profile, setProfile] = useState(null);
   const [form] = Form.useForm();
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
+  const [telegramUnlinkLoading, setTelegramUnlinkLoading] = useState(false);
   // Người ở cùng & tạm trú của HĐ đang hiệu lực (C6 & T3.3: hỗ trợ chọn khi có nhiều HĐ).
   const [contracts, setContracts] = useState([]);
   const [contractId, setContractId] = useState(null);
@@ -101,6 +102,19 @@ const TenantProfile = () => {
     }
   };
 
+  const handleUnlinkTelegram = async () => {
+    setTelegramUnlinkLoading(true);
+    try {
+      await authService.unlinkTelegram();
+      setProfile((prev) => (prev ? { ...prev, telegramChatId: null } : prev));
+      message.success('Đã hủy liên kết Telegram.');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể hủy liên kết Telegram.');
+    } finally {
+      setTelegramUnlinkLoading(false);
+    }
+  };
+
   const handlePasswordChange = async (values) => {
     setChangePasswordLoading(true);
     try {
@@ -178,9 +192,30 @@ const TenantProfile = () => {
             title={<span className="card-title"><Send size={18} color="#0F766E" aria-hidden="true" /> Thông báo qua Telegram</span>}
           >
             {profile?.telegramChatId ? (
-              <div className="status-ok" role="status">
-                <CheckCircle2 size={16} color="#16A34A" aria-hidden="true" />
-                <span className="status-ok-text">Đã liên kết Telegram thành công</span>
+              <div>
+                <div className="status-ok" role="status">
+                  <CheckCircle2 size={16} color="#16A34A" aria-hidden="true" />
+                  <span className="status-ok-text">Đã liên kết Telegram thành công</span>
+                </div>
+                <Popconfirm
+                  title="Hủy liên kết Telegram?"
+                  description="Bạn sẽ không nhận được thông báo hóa đơn và cập nhật sự cố qua Telegram cho đến khi kết nối lại."
+                  okText="Hủy liên kết"
+                  cancelText="Giữ lại"
+                  okButtonProps={{ danger: true, loading: telegramUnlinkLoading }}
+                  onConfirm={handleUnlinkTelegram}
+                >
+                  <Button
+                    danger
+                    block
+                    size="large"
+                    icon={<Unlink size={15} aria-hidden="true" />}
+                    loading={telegramUnlinkLoading}
+                    style={{ marginTop: 12 }}
+                  >
+                    Hủy liên kết Telegram
+                  </Button>
+                </Popconfirm>
               </div>
             ) : (
               <>

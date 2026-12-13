@@ -44,6 +44,7 @@ describe('Frontend API Services (TDD)', () => {
     await svc.updateProfile({ name: 'A' });
     await svc.changePassword({ currentPassword: '1', newPassword: '2' });
     await svc.getTelegramLink();
+    await svc.unlinkTelegram();
     await svc.createTenant({ name: 'T' });
     await svc.getPlans();
     await svc.createUpgradeRequest({ planName: 'pro' });
@@ -63,6 +64,7 @@ describe('Frontend API Services (TDD)', () => {
         'PUT /auth/profile',
         'PUT /auth/change-password',
         'GET /auth/telegram-link',
+        'DELETE /auth/telegram-link',
         'POST /auth/create-tenant',
         'GET /auth/plans',
         'POST /auth/upgrade-request',

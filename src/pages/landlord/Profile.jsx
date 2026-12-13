@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert, Select, Modal } from 'antd';
-import { User, KeyRound, Save, Send, CheckCircle2, Smartphone, Landmark } from 'lucide-react';
+import { Row, Col, Card, Form, Input, Button, message, Avatar, Spin, Alert, Select, Modal, Popconfirm } from 'antd';
+import { User, KeyRound, Save, Send, CheckCircle2, Smartphone, Landmark, Unlink } from 'lucide-react';
 import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
 import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
@@ -30,6 +30,7 @@ const LandlordProfile = () => {
   const [profileLoading, setProfileLoading] = useState(false);
   const [bankLoading, setBankLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [telegramUnlinkLoading, setTelegramUnlinkLoading] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState({});
@@ -142,6 +143,19 @@ const LandlordProfile = () => {
     } catch (err) {
       tab?.close();
       message.error(err.response?.data?.message || 'Không thể tạo liên kết Telegram.');
+    }
+  };
+
+  const handleUnlinkTelegram = async () => {
+    setTelegramUnlinkLoading(true);
+    try {
+      await authService.unlinkTelegram();
+      setUser((prev) => ({ ...prev, telegramChatId: null }));
+      message.success('Đã hủy liên kết Telegram.');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể hủy liên kết Telegram.');
+    } finally {
+      setTelegramUnlinkLoading(false);
     }
   };
 
@@ -275,11 +289,31 @@ const LandlordProfile = () => {
             style={{ marginTop: 20 }}
           >
             {user.telegramChatId ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
-                <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
-                <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
-                  Đã liên kết Telegram (ID: {user.telegramChatId})
-                </span>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#F0FDF4', padding: 12, borderRadius: 8, border: '1px solid #BBF7D0' }}>
+                  <CheckCircle2 size={16} color="#15803D" aria-hidden="true" />
+                  <span style={{ fontSize: 13, color: '#15803D', fontWeight: 600 }}>
+                    Đã liên kết Telegram (ID: {user.telegramChatId})
+                  </span>
+                </div>
+                <Popconfirm
+                  title="Hủy liên kết Telegram?"
+                  description="Bạn sẽ không nhận được thông báo sự cố và báo cáo qua Telegram cho đến khi kết nối lại."
+                  okText="Hủy liên kết"
+                  cancelText="Giữ lại"
+                  okButtonProps={{ danger: true, loading: telegramUnlinkLoading }}
+                  onConfirm={handleUnlinkTelegram}
+                >
+                  <Button
+                    danger
+                    block
+                    icon={<Unlink size={16} />}
+                    loading={telegramUnlinkLoading}
+                    style={{ marginTop: 12 }}
+                  >
+                    Hủy liên kết Telegram
+                  </Button>
+                </Popconfirm>
               </div>
             ) : (
               <>

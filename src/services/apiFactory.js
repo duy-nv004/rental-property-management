@@ -11,6 +11,7 @@ export const createAuthService = (http) => ({
   updateProfile: (payload) => http.put('/auth/profile', payload),
   changePassword: (payload) => http.put('/auth/change-password', payload),
   getTelegramLink: () => http.get('/auth/telegram-link'),
+  unlinkTelegram: () => http.delete('/auth/telegram-link'),
   createTenant: (payload) => http.post('/auth/create-tenant', payload),
   getPlans: () => http.get('/auth/plans'),
   createUpgradeRequest: (payload) => http.post('/auth/upgrade-request', payload),
