@@ -108,6 +108,7 @@ const Register = () => {
 
   return (
     <AuthLayout
+      compact
       heading="Vận hành chuyên nghiệp và tự động"
       description={
         isTenant
@@ -121,10 +122,10 @@ const Register = () => {
           : 'Tạo tài khoản quản lý nhà trọ và căn hộ dịch vụ của bạn.'
       }
     >
-      <div style={{ marginBottom: 18 }}>
+      <div style={{ marginBottom: 12 }}>
         <Segmented
           block
-          size="large"
+          size="middle"
           value={accountRole}
           onChange={handleRoleChange}
           options={[
@@ -134,7 +135,7 @@ const Register = () => {
         />
       </div>
 
-      <Form form={form} name="register_form" layout="vertical" onFinish={onFinish} requiredMark={false} size="large">
+      <Form form={form} name="register_form" className="auth-compact-form" layout="vertical" onFinish={onFinish} requiredMark={false} size="middle">
         <Form.Item
           name="name"
           label="Họ và tên"
@@ -174,13 +175,12 @@ const Register = () => {
         <Form.Item
           name="password"
           label="Mật khẩu"
-          extra="Tối thiểu 6 ký tự"
           rules={[
             { required: true, message: 'Vui lòng nhập Mật khẩu!' },
             { min: 6, message: 'Mật khẩu phải chứa ít nhất 6 ký tự!' }
           ]}
         >
-          <Input.Password prefix={<Lock {...iconProps} />} placeholder="••••••••" autoComplete="new-password" />
+          <Input.Password prefix={<Lock {...iconProps} />} placeholder="Tối thiểu 6 ký tự" autoComplete="new-password" />
         </Form.Item>
 
         <Form.Item
@@ -202,7 +202,7 @@ const Register = () => {
           <Input.Password prefix={<Lock {...iconProps} />} placeholder="••••••••" autoComplete="new-password" />
         </Form.Item>
 
-        <Button type="primary" htmlType="submit" loading={loading} block style={{ height: 48, marginTop: 4 }} icon={<ArrowRight size={16} />} iconPosition="end">
+        <Button type="primary" htmlType="submit" loading={loading} block style={{ height: 42, marginTop: 4 }} icon={<ArrowRight size={16} />} iconPosition="end">
           Đăng ký ngay
         </Button>
 

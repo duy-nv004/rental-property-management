@@ -7,8 +7,8 @@ const FEATURES = [
 ];
 
 // Khung chung cho Đăng nhập / Đăng ký: banner trái (desktop) + form phải
-const AuthLayout = ({ heading, description, title, subtitle, children }) => (
-  <div className="auth-page">
+const AuthLayout = ({ heading, description, title, subtitle, compact = false, children }) => (
+  <div className={`auth-page${compact ? ' auth-page--compact' : ''}`}>
     <aside className="auth-banner">
       <div className="auth-brand">
         <div className="app-brand-mark" style={{ overflow: 'hidden', padding: 0 }}>

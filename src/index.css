@@ -428,6 +428,16 @@ body {
 .auth-links { display: flex; justify-content: space-between; margin: -4px 0 20px; }
 .auth-switch { text-align: center; color: var(--color-text-muted); font-size: 14px; margin-top: 20px; }
 
+/* Thu gọn khoảng cách cho form Đăng ký hiển thị vừa 1 màn hình */
+.auth-page--compact .auth-form-col { padding: 20px 24px; }
+.auth-page--compact .auth-mobile-brand { margin-bottom: 16px; }
+.auth-page--compact .auth-title { font-size: 24px; margin-bottom: 4px; }
+.auth-page--compact .auth-subtitle { margin-bottom: 14px; }
+.auth-page--compact .auth-switch { margin-top: 12px; }
+.auth-compact-form .ant-form-item { margin-bottom: 10px; }
+.auth-compact-form .ant-form-item-label { padding-bottom: 2px; }
+.auth-compact-form .ant-form-item-label > label { font-size: 13px; height: auto; }
+
 /* Nút dạng liên kết */
 .link-btn {
   border: none; background: none; padding: 4px 0; cursor: pointer;
