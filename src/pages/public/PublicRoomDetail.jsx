@@ -10,6 +10,8 @@ import {
   Modal,
   Result,
   Row,
+  Select,
+  Space,
   Spin,
   Tag,
   message,
@@ -85,6 +87,13 @@ const getSavedUserDefaults = () => {
   }
 };
 
+const VIEWING_TIME_SLOTS = Array.from({ length: 27 }, (_, idx) => {
+  const totalMinutes = 8 * 60 + idx * 30;
+  const hours = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+  const minutes = String(totalMinutes % 60).padStart(2, '0');
+  return `${hours}:${minutes}`;
+});
+
 const PublicRoomDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -98,6 +107,20 @@ const PublicRoomDetail = () => {
   const [viewingSubmitting, setViewingSubmitting] = useState(false);
   const [viewingResult, setViewingResult] = useState(null);
   const [viewingForm] = Form.useForm();
+  const selectedViewingDate = Form.useWatch('viewingDate', viewingForm);
+
+  const viewingTimeOptions = VIEWING_TIME_SLOTS.map((slot) => {
+    if (!selectedViewingDate || !selectedViewingDate.isSame(dayjs(), 'day')) {
+      return { label: slot, value: slot };
+    }
+    const [h, m] = slot.split(':').map(Number);
+    const slotTime = selectedViewingDate.hour(h).minute(m).second(0).millisecond(0);
+    return {
+      label: slot,
+      value: slot,
+      disabled: slotTime.isBefore(dayjs().add(15, 'minute')),
+    };
+  });
 
   // Modal đặt cọc giữ phòng
   const [depositOpen, setDepositOpen] = useState(false);
@@ -197,6 +220,7 @@ const PublicRoomDetail = () => {
       guestPhone: saved.phone || '',
       guestEmail: saved.email || '',
       viewingDate: null,
+      viewingTime: undefined,
       note: '',
     });
     setViewingResult(null);
@@ -240,13 +264,26 @@ const PublicRoomDetail = () => {
   const handleViewingSubmit = async (values) => {
     setViewingSubmitting(true);
     try {
+      let combinedViewingDate;
+      if (values.viewingDate) {
+        if (values.viewingTime) {
+          const [h, m] = values.viewingTime.split(':').map(Number);
+          combinedViewingDate = values.viewingDate.hour(h).minute(m).second(0).millisecond(0).toISOString();
+        } else if (values.viewingDate.isSame(dayjs(), 'day')) {
+          const nextHour = dayjs().add(1, 'hour').startOf('hour');
+          combinedViewingDate = (nextHour.isSame(dayjs(), 'day') ? nextHour : values.viewingDate.endOf('day')).toISOString();
+        } else {
+          combinedViewingDate = values.viewingDate.hour(9).minute(0).second(0).millisecond(0).toISOString();
+        }
+      }
+
       const res = await publicService.createBooking({
         roomId: room.id,
         type: 'viewing',
         guestName: values.guestName,
         guestPhone: values.guestPhone,
         guestEmail: values.guestEmail || undefined,
-        viewingDate: values.viewingDate ? values.viewingDate.toISOString() : undefined,
+        viewingDate: combinedViewingDate,
         note: values.note || undefined,
         password: values.password || undefined,
       });
@@ -796,15 +833,43 @@ const PublicRoomDetail = () => {
                 </Form.Item>
               </Col>
               <Col xs={24} sm={12}>
-                <Form.Item name="viewingDate" label="Thời gian dự kiến xem phòng">
-                  <DatePicker
-                    size="large"
-                    showTime={{ format: 'HH:mm' }}
-                    format="DD/MM/YYYY HH:mm"
-                    placeholder="Chọn ngày và giờ xem phòng"
-                    disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
-                    style={{ width: '100%' }}
-                  />
+                <Form.Item label="Thời gian dự kiến xem phòng">
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Form.Item name="viewingDate" noStyle>
+                      <DatePicker
+                        size="large"
+                        format="DD/MM/YYYY"
+                        placeholder="Chọn ngày"
+                        presets={[
+                          { label: 'Hôm nay', value: dayjs() },
+                          { label: 'Ngày mai', value: dayjs().add(1, 'day') },
+                          { label: '2 ngày tới', value: dayjs().add(2, 'day') },
+                        ]}
+                        disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
+                        onChange={(date) => {
+                          if (!date) return;
+                          const currentTime = viewingForm.getFieldValue('viewingTime');
+                          if (currentTime && date.isSame(dayjs(), 'day')) {
+                            const [h, m] = currentTime.split(':').map(Number);
+                            const slotTime = date.hour(h).minute(m).second(0).millisecond(0);
+                            if (slotTime.isBefore(dayjs().add(15, 'minute'))) {
+                              viewingForm.setFieldValue('viewingTime', undefined);
+                            }
+                          }
+                        }}
+                        style={{ width: '56%' }}
+                      />
+                    </Form.Item>
+                    <Form.Item name="viewingTime" noStyle>
+                      <Select
+                        size="large"
+                        placeholder="Chọn giờ"
+                        allowClear
+                        options={viewingTimeOptions}
+                        style={{ width: '44%' }}
+                      />
+                    </Form.Item>
+                  </Space.Compact>
                 </Form.Item>
               </Col>
               {!loggedIn && (
