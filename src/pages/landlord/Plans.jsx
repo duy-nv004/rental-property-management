@@ -103,7 +103,7 @@ const Plans = () => {
 
   // ─── TỰ ĐỘNG LẮNG NGHE WEBHOOK SEPAY KHI MỞ MODAL THANH TOÁN (TỐI ĐA 10 PHÚT) ─
   useEffect(() => {
-    if (!paymentModalVisible || !selectedPlan) return undefined;
+    if (!paymentModalVisible || !selectedPlan || pollTimedOut) return undefined;
 
     const initialPlan = userProfile?.plan;
     const initialExpiresAt = userProfile?.planExpiresAt;
@@ -146,7 +146,7 @@ const Plans = () => {
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [paymentModalVisible, selectedPlan, userProfile, fetchPlans]);
+  }, [paymentModalVisible, selectedPlan, pollTimedOut, fetchPlans]);
 
   const handleCancelUpgradeRequest = async (reqToCancel = pendingUpgrade) => {
     if (!reqToCancel?.id) return;
@@ -239,10 +239,9 @@ const Plans = () => {
       return { isFree: false, text: 'Chưa có thông tin thời hạn', status: 'none', badgeColor: 'default', daysLeftText: 'N/A', daysCount: 0 };
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const expDate = new Date(expiresAt);
-    expDate.setHours(0, 0, 0, 0);
+    const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+    const today = new Date(`${todayVnStr}T00:00:00`);
+    const expDate = new Date(`${String(expiresAt).slice(0, 10)}T00:00:00`);
 
     const diffTime = expDate - today;
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
@@ -635,7 +634,14 @@ const Plans = () => {
                     showIcon
                     style={{ width: '100%' }}
                     message="Phiên chờ thanh toán đã hết hạn"
-                    description="Đã quá thời gian chờ tự động (10 phút) hoặc yêu cầu nâng cấp đã hết hạn. Vui lòng tạo lại yêu cầu nâng cấp để lấy mã QR mới."
+                    description="Đã quá thời gian chờ tự động (10 phút) hoặc yêu cầu nâng cấp đã hết hạn. Bạn có thể kiểm tra lại trạng thái hoặc tạo lại yêu cầu mới."
+                    action={
+                      pollTimedOut && !isPendingExpired ? (
+                        <Button size="small" type="primary" onClick={() => setPollTimedOut(false)}>
+                          Kiểm tra lại
+                        </Button>
+                      ) : null
+                    }
                   />
                 ) : (
                   <>

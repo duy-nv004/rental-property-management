@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Table, Select, InputNumber, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
+import { Table, Select, InputNumber, Input, Checkbox, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
 import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle, Send } from 'lucide-react';
 import buildingService from '../../services/buildingService';
@@ -153,11 +153,11 @@ const UtilityManagement = () => {
     const prevElec = getLatestReading(room.readings, 'electricity');
     const prevWater = getLatestReading(room.readings, 'water');
 
-    if (elecVal < prevElec) {
-      return `Phòng ${room.roomNumber}: Chỉ số ĐIỆN mới (${elecVal}) không được nhỏ hơn chỉ số cũ (${prevElec})!`;
+    if (elecVal < prevElec && !input?.electricityReset) {
+      return `Phòng ${room.roomNumber}: Chỉ số ĐIỆN mới (${elecVal}) không được nhỏ hơn chỉ số cũ (${prevElec})! Nếu thay đồng hồ, hãy tích "Thay đồng hồ".`;
     }
-    if (waterVal < prevWater) {
-      return `Phòng ${room.roomNumber}: Chỉ số NƯỚC mới (${waterVal}) không được nhỏ hơn chỉ số cũ (${prevWater})!`;
+    if (waterVal < prevWater && !input?.waterReset) {
+      return `Phòng ${room.roomNumber}: Chỉ số NƯỚC mới (${waterVal}) không được nhỏ hơn chỉ số cũ (${prevWater})! Nếu thay đồng hồ, hãy tích "Thay đồng hồ".`;
     }
     return null;
   };
@@ -341,14 +341,23 @@ const UtilityManagement = () => {
       );
     }
 
+    const resetField = type === 'electricity' ? 'electricityReset' : 'waterReset';
+    const isTypeReset = Boolean(readingsInput[room.id]?.[resetField]);
+
     return (
       <Space direction="vertical" size={4} style={{ width: '100%' }}>
-        <div style={{ fontSize: 12, color: '#64748B' }}>
-          Số cũ: <b style={{ color: '#0F172A' }}>{prevValue}</b>
+        <div style={{ fontSize: 12, color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span>Số cũ: <b style={{ color: '#0F172A' }}>{prevValue}</b></span>
+          <Checkbox
+            checked={isTypeReset}
+            onChange={(e) => handleInputChange(room.id, resetField, e.target.checked)}
+          >
+            <span style={{ fontSize: 11 }}>Thay đồng hồ</span>
+          </Checkbox>
         </div>
         <Space size={6}>
           <InputNumber
-            min={prevValue}
+            min={isTypeReset ? 0 : prevValue}
             placeholder="Chỉ số mới"
             aria-label={`Chỉ số ${label} mới của phòng ${room.roomNumber}`}
             value={currentVal}

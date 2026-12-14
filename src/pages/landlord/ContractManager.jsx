@@ -913,15 +913,25 @@ const ContractManager = () => {
             <Badge count={pendingRequests}>
               <Button size="large" onClick={() => setRequestsOpen(true)}>Yêu cầu từ khách</Button>
             </Badge>
-            <Button
-              type="primary"
-              size="large"
-              icon={<Plus size={16} aria-hidden="true" />}
-              onClick={() => handleOpenCreateModal()}
-              disabled={tenants.length === 0 || (rooms.length === 0 && convertibleBookingsCount === 0)}
+            <Tooltip
+              title={
+                tenants.length === 0
+                  ? 'Cần có ít nhất 1 tài khoản khách thuê trước khi lập hợp đồng'
+                  : (rooms.length === 0 && convertibleBookingsCount === 0)
+                    ? 'Hiện không có phòng trống hoặc đặt cọc chờ lập hợp đồng'
+                    : ''
+              }
             >
-              Lập hợp đồng mới
-            </Button>
+              <Button
+                type="primary"
+                size="large"
+                icon={<Plus size={16} aria-hidden="true" />}
+                onClick={() => handleOpenCreateModal()}
+                disabled={tenants.length === 0 || (rooms.length === 0 && convertibleBookingsCount === 0)}
+              >
+                Lập hợp đồng mới
+              </Button>
+            </Tooltip>
           </Space>
         }
       />

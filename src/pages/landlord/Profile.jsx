@@ -80,6 +80,10 @@ const LandlordProfile = () => {
       setUser(response);
       // Lưu lại thông tin mới vào localStorage để đồng bộ Header
       localStorage.setItem('username', response.name);
+      try {
+        const stored = JSON.parse(localStorage.getItem('user') || '{}');
+        localStorage.setItem('user', JSON.stringify({ ...stored, name: response.name, phone: response.phone }));
+      } catch {}
       window.dispatchEvent(new Event('storage'));
     } catch (err) {
       console.error('Error updating profile:', err);

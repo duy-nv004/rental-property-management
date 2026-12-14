@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Card, Row, Col, Tag, Button, Spin, Empty, Alert } from 'antd';
+import { useState, useEffect, useCallback } from 'react';
+import { Card, Row, Col, Tag, Button, Spin, Empty, Alert, Result } from 'antd';
 import {
   Building, Phone, Mail, FileText,
   CreditCard, ShieldAlert, CheckCircle2, ChevronRight, User
@@ -26,20 +26,25 @@ const TenantDashboard = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [fetchError, setFetchError] = useState(null);
+
+  const fetchSummary = useCallback(async () => {
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const response = await tenantService.getSummary();
+      setData(response);
+    } catch (err) {
+      console.error('Error fetching dashboard summary:', err);
+      setFetchError('Không thể tải thông tin phòng trọ lúc này. Vui lòng thử lại.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchSummary = async () => {
-      try {
-        const response = await tenantService.getSummary();
-        setData(response);
-      } catch (err) {
-        console.error('Error fetching dashboard summary:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchSummary();
-  }, []);
+  }, [fetchSummary]);
 
   const formatVND = (value) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
@@ -49,6 +54,23 @@ const TenantDashboard = () => {
     return (
       <div className="loading-center">
         <Spin size="large" tip="Đang tải dữ liệu phòng trọ..." />
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="page-shell-tight">
+        <Result
+          status="error"
+          title="Lỗi tải dữ liệu"
+          subTitle={fetchError}
+          extra={
+            <Button type="primary" onClick={fetchSummary}>
+              Thử lại
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -176,7 +198,7 @@ const TenantDashboard = () => {
         <Col xs={12} sm={12} md={8}>
           <StatCard
             label="Giá thuê phòng"
-            value={formatVND(room.price)}
+            value={formatVND(data.contract?.rentPrice ?? room.price)}
             note="Hạn đóng: theo chu kỳ hợp đồng"
             tone="neutral"
             icon={<FileText size={20} />}

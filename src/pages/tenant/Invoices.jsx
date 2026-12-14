@@ -302,6 +302,12 @@ const TenantInvoices = () => {
                 <span className="kv-label">Tiền dịch vụ (Vệ sinh, Internet)</span>
                 <span className="kv-value amount">{formatVND(selectedInvoice.serviceTotal)}</span>
               </div>
+              {Number(selectedInvoice.repairFee || 0) > 0 && (
+                <div className="kv-row">
+                  <span className="kv-label">Phí sửa chữa / đền bù</span>
+                  <span className="kv-value amount text-danger">{formatVND(selectedInvoice.repairFee)}</span>
+                </div>
+              )}
             </div>
 
             {/* T3.5: Khối Thông tin thanh toán khi đã đóng hoặc trả một phần */}
@@ -379,7 +385,11 @@ const TenantInvoices = () => {
         {selectedInvoice && (
           <div className="qr-modal">
             <div className="qr-box">
-              <img src={selectedInvoice.qrCodeUrl} alt="VietQR Code" />
+              {selectedInvoice.qrCodeUrl ? (
+                <img src={selectedInvoice.qrCodeUrl} alt="VietQR Code" />
+              ) : (
+                <Empty description="Chưa có mã QR cho hóa đơn này" />
+              )}
             </div>
 
             <div className="modal-summary">

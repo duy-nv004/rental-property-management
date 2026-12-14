@@ -65,8 +65,9 @@ const TenantProfile = () => {
   }, []);
 
   // Chưa liên kết Telegram: khi người dùng quay lại tab sau khi bấm Start ở bot thì tải lại hồ sơ
+  const hasTelegramLinked = Boolean(profile?.telegramChatId);
   useEffect(() => {
-    if (!profile || profile.telegramChatId) return undefined;
+    if (!profile || hasTelegramLinked) return undefined;
     const refreshProfile = async () => {
       try {
         const response = await tenantService.getSummary();
@@ -77,7 +78,7 @@ const TenantProfile = () => {
     };
     window.addEventListener('focus', refreshProfile);
     return () => window.removeEventListener('focus', refreshProfile);
-  }, [profile]);
+  }, [hasTelegramLinked]);
 
   const handleSelectContract = (newId) => {
     setContractId(newId);

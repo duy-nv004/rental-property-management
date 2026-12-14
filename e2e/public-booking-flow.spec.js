@@ -413,7 +413,7 @@ test.describe('Chủ nhà & Người thuê: upload ảnh phòng, lập hợp đ�
     await page.locator('.building-name', { hasText: 'Sunshine Cầu Giấy' }).click();
     await page.getByRole('button', { name: 'Thêm phòng mới' }).click();
     await expect(page.getByRole('dialog')).toContainText('Ảnh phòng (tối đa 5 ảnh)');
-    await expect(page.getByRole('dialog')).toContainText('Tiền cọc giữ phòng (VND)');
+    await expect(page.getByRole('dialog')).toContainText('Tiền cọc (VND)');
 
     // 2. Mở ContractManager -> Lịch xem phòng & Đặt cọc -> bấm Lập hợp đồng
     await page.goto('/landlord/contracts');
@@ -642,7 +642,7 @@ test.describe('Chủ nhà & Người thuê: upload ảnh phòng, lập hợp đ�
     });
 
     await page.getByRole('button', { name: 'Quét CCCD bằng AI' }).click();
-    await expect(page.getByPlaceholder('Số CCCD (tùy chọn / tự điền AI)')).toHaveValue('001200012345');
+    await expect(page.locator('#tenant-cccd-input')).toHaveValue('001200012345');
     expect(scanCalled).toBe(true);
 
     await page.getByRole('button', { name: /Vẽ & Ký hợp đồng ngay/ }).click();

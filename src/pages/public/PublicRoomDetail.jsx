@@ -108,19 +108,28 @@ const PublicRoomDetail = () => {
   const [requiresLoginNotice, setRequiresLoginNotice] = useState(false);
   const [generatedPassword, setGeneratedPassword] = useState(null);
   const [copiedPassword, setCopiedPassword] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
+  const [markingTransfer, setMarkingTransfer] = useState(false);
   const [depositForm] = Form.useForm();
 
-  const fetchRoomDetail = useCallback(async () => {
-    setLoading(true);
+  const fetchRoomDetail = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const data = await publicService.getRoomDetail(id);
       setRoom(data);
-      setActiveImageIdx(0);
+      setFetchError(null);
+      if (!silent) setActiveImageIdx(0);
     } catch (err) {
       console.error('Lỗi tải chi tiết phòng:', err);
-      setRoom(null);
+      const status = err?.response?.status;
+      if (status === 404) {
+        setFetchError(null);
+        setRoom(null);
+      } else if (!silent) {
+        setFetchError('Không thể tải thông tin phòng lúc này. Vui lòng kiểm tra kết nối và thử lại.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id]);
 
@@ -131,10 +140,10 @@ const PublicRoomDetail = () => {
   // Cập nhật trạng thái phòng & đơn đặt phòng theo SSE app:data-changed + fallback 60s
   useEffect(() => {
     const handleDataChanged = () => {
-      fetchRoomDetail();
+      fetchRoomDetail({ silent: true });
     };
     window.addEventListener('app:data-changed', handleDataChanged);
-    const bgTimer = setInterval(fetchRoomDetail, 60000);
+    const bgTimer = setInterval(() => fetchRoomDetail({ silent: true }), 60000);
     return () => {
       window.removeEventListener('app:data-changed', handleDataChanged);
       clearInterval(bgTimer);
@@ -292,7 +301,8 @@ const PublicRoomDetail = () => {
   };
 
   const handleMarkTransferred = async () => {
-    if (!depositSession?.booking?.id) return;
+    if (!depositSession?.booking?.id || markingTransfer) return;
+    setMarkingTransfer(true);
     try {
       const tok = getBookingLookupToken(depositSession?.booking);
       const res = await publicService.markBookingTransferred(depositSession.booking.id, tok);
@@ -304,6 +314,8 @@ const PublicRoomDetail = () => {
       message.success(res?.message || 'Đã ghi nhận thông báo chuyển khoản.');
     } catch (err) {
       message.error(err.response?.data?.message || 'Không thể gửi thông báo chuyển khoản.');
+    } finally {
+      setMarkingTransfer(false);
     }
   };
 
@@ -313,6 +325,25 @@ const PublicRoomDetail = () => {
         <div style={{ padding: '120px 20px', textAlign: 'center' }}>
           <Spin size="large" />
           <div style={{ marginTop: 14, color: '#475569' }}>Đang tải thông tin phòng...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (fetchError && !room) {
+    return (
+      <div className="public-shell">
+        <div className="public-container" style={{ paddingTop: 48 }}>
+          <Result
+            status="error"
+            title="Lỗi tải thông tin phòng"
+            subTitle={fetchError}
+            extra={
+              <Button type="primary" className="public-btn-touch" onClick={() => fetchRoomDetail()}>
+                Thử lại
+              </Button>
+            }
+          />
         </div>
       </div>
     );
@@ -782,6 +813,7 @@ const PublicRoomDetail = () => {
                     name="password"
                     label="Mật khẩu tài khoản (tùy chọn)"
                     extra="Dùng SĐT và mật khẩu để xem lịch hẹn & ký hợp đồng."
+                    rules={[{ min: 6, message: 'Mật khẩu phải có ít nhất 6 ký tự!' }]}
                   >
                     <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
                   </Form.Item>
@@ -861,7 +893,11 @@ const PublicRoomDetail = () => {
               </Col>
               {!loggedIn ? (
                 <Col xs={24} sm={12}>
-                  <Form.Item name="password" label="Mật khẩu tài khoản (tùy chọn)">
+                  <Form.Item
+                    name="password"
+                    label="Mật khẩu tài khoản (tùy chọn)"
+                    rules={[{ min: 6, message: 'Mật khẩu phải có ít nhất 6 ký tự!' }]}
+                  >
                     <Input.Password size="large" placeholder="Tối thiểu 6 ký tự (hoặc để trống)" />
                   </Form.Item>
                 </Col>
@@ -1012,6 +1048,7 @@ const PublicRoomDetail = () => {
                 type="primary"
                 block
                 className="public-btn-touch"
+                loading={markingTransfer}
                 disabled={reportedTransfer || depositLiveStatus?.paymentStatus === 'pending'}
                 onClick={handleMarkTransferred}
               >

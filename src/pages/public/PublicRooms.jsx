@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Empty, Spin, Tag, Popover, Badge, Pagination, message } from 'antd';
+import { Button, Input, Select, Empty, Spin, Tag, Popover, Badge, Pagination, Result, message } from 'antd';
 import {
   Building2,
   MapPin,
@@ -70,6 +70,7 @@ const PublicRooms = () => {
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [totalRooms, setTotalRooms] = useState(0);
+  const [fetchError, setFetchError] = useState(null);
   const pageSize = 24;
 
   const accessToken = localStorage.getItem('accessToken');
@@ -99,6 +100,7 @@ const PublicRooms = () => {
 
   const fetchRooms = useCallback(async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const params = { page, limit: pageSize, sort };
       if (city) params.city = city;
@@ -127,11 +129,16 @@ const PublicRooms = () => {
       }
     } catch (err) {
       console.error('Lỗi tải danh sách phòng công khai:', err);
+      setFetchError('Không thể tải danh sách phòng lúc này. Vui lòng thử lại.');
       message.error('Không thể tải danh sách phòng lúc này.');
     } finally {
       setLoading(false);
     }
   }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm, page]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm]);
 
   useEffect(() => {
     fetchLocations();
@@ -654,7 +661,7 @@ const PublicRooms = () => {
       <main className="public-container">
         <div className="public-results-toolbar">
           <div className="public-results-count">
-            Tìm thấy <strong>{displayedRooms.length}</strong> phòng trống sẵn sàng cho thuê
+            Tìm thấy <strong>{totalRooms}</strong> phòng trống sẵn sàng cho thuê
           </div>
         </div>
 
@@ -662,6 +669,19 @@ const PublicRooms = () => {
           <div style={{ padding: '72px 0', textAlign: 'center' }}>
             <Spin size="large" />
             <div style={{ marginTop: 12, color: '#475569' }}>Đang tải danh sách phòng...</div>
+          </div>
+        ) : fetchError ? (
+          <div style={{ background: '#ffffff', borderRadius: 16, padding: 32, border: '1px solid #e2e8f0', marginBottom: 48 }}>
+            <Result
+              status="error"
+              title="Không thể tải danh sách phòng"
+              subTitle={fetchError}
+              extra={
+                <Button type="primary" className="public-btn-touch" onClick={fetchRooms}>
+                  Thử lại
+                </Button>
+              }
+            />
           </div>
         ) : displayedRooms.length === 0 ? (
           <div style={{ background: '#ffffff', borderRadius: 16, padding: 48, border: '1px solid #e2e8f0', marginBottom: 48 }}>
