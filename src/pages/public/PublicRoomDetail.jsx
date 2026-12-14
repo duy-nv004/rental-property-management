@@ -840,11 +840,6 @@ const PublicRoomDetail = () => {
                         size="large"
                         format="DD/MM/YYYY"
                         placeholder="Chọn ngày"
-                        presets={[
-                          { label: 'Hôm nay', value: dayjs() },
-                          { label: 'Ngày mai', value: dayjs().add(1, 'day') },
-                          { label: '2 ngày tới', value: dayjs().add(2, 'day') },
-                        ]}
                         disabledDate={(d) => d && d.isBefore(dayjs().startOf('day'))}
                         onChange={(date) => {
                           if (!date) return;
