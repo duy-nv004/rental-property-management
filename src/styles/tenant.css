@@ -1,10 +1,14 @@
 /* Responsive riêng cho trang khách thuê (phone) */
 @media (max-width: 767px) {
   /* Alert có nút hành động: đẩy nút xuống dòng, full width cho dễ chạm */
-  .tenant-page .alert-block.ant-alert { flex-wrap: wrap; }
+  .tenant-page .alert-block.ant-alert { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
+  .tenant-page .alert-block .ant-alert-content { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+  .tenant-page .alert-block .ant-alert-action,
   .tenant-page .alert-block .ant-alert-actions { flex-basis: 100%; margin-inline-start: 0; margin-top: 12px; }
+  .tenant-page .alert-block .ant-alert-action .ant-btn,
   .tenant-page .alert-block .ant-alert-actions .ant-btn { width: 100%; }
   /* Vùng chạm >= 44px cho hành động chính */
+  .tenant-page .ant-alert-action .ant-btn,
   .tenant-page .ant-alert-actions .ant-btn,
   .tenant-page .stat-action.ant-btn,
   .tenant-page .list-actions .ant-btn,
@@ -18,6 +22,7 @@
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
+    overflow-x: hidden !important;
     box-sizing: border-box !important;
   }
   .tenant-page .page-header {

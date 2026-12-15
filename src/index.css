@@ -778,6 +778,9 @@ body {
 }
 .a4-page-body {
   flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 .a4-page-footer {
   margin-top: 24px;
@@ -793,8 +796,28 @@ body {
   .a4-page { min-height: auto; padding: 20px 16px 14px; }
 }
 @media (max-width: 575px) {
-  .a4-viewer-backdrop { padding: 8px 4px; gap: 10px; }
-  .a4-page { padding: 14px 12px 10px; }
+  .a4-viewer-backdrop {
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 4px;
+    gap: 10px;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+  .a4-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 14px 12px 10px;
+  }
+  .a4-page-body,
+  .paper-section {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .scroll-x { width: 100%; max-width: 100%; }
+  .scroll-x .inv-table { min-width: 0; width: 100%; font-size: 11px; }
   .a4-page-footer { margin-top: 14px; font-size: 11px; }
 }
 @media print {
