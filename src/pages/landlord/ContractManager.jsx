@@ -17,7 +17,7 @@ import { useState, useEffect, useCallback } from 'react';
 import SignaturePadModal from '../../components/common/SignaturePadModal';
 import ContractA4Viewer from '../../components/contract/ContractA4Viewer';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
-import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE } from '../../utils/formRules';
+import { VN_PHONE_RULE, CCCD_RULE, DOB_RULE, formatDobInput } from '../../utils/formRules';
 import ContractRequestsDrawer from '../../components/landlord/contracts/ContractRequestsDrawer';
 import BookingsDrawer from '../../components/landlord/contracts/BookingsDrawer';
 import OccupantsModal from '../../components/landlord/contracts/OccupantsModal';
@@ -1170,8 +1170,8 @@ const ContractManager = () => {
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={8}>
-                  <Form.Item name="landlordDob" label="Ngày sinh:" rules={[DOB_RULE]}>
-                    <Input placeholder="DD/MM/YYYY" />
+                  <Form.Item name="landlordDob" label="Ngày sinh:" normalize={formatDobInput} rules={[DOB_RULE]}>
+                    <Input placeholder="DD/MM/YYYY" inputMode="numeric" maxLength={10} />
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={8}>
@@ -1268,8 +1268,8 @@ const ContractManager = () => {
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
-                  <Form.Item name="tenantDob" label="Ngày tháng năm sinh:" rules={[{ required: true, message: 'Nhập ngày sinh!' }, DOB_RULE]}>
-                    <Input placeholder="DD/MM/YYYY" />
+                  <Form.Item name="tenantDob" label="Ngày tháng năm sinh:" normalize={formatDobInput} rules={[{ required: true, message: 'Nhập ngày sinh!' }, DOB_RULE]}>
+                    <Input placeholder="DD/MM/YYYY" inputMode="numeric" maxLength={10} />
                   </Form.Item>
                 </Col>
                 <Col xs={24}>

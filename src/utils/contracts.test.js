@@ -9,6 +9,7 @@ import {
   buildTerminationPayload, canConfirmTermination, computeMeterUsage, buildMeterSyncPayload,
   getRoomLastMeterReadings,
 } from './contracts.js';
+import { formatDobInput } from './formRules.js';
 
 const TODAY = new Date('2026-10-10T00:00:00');
 const c = (id, status, endDate, extra = {}) => ({ id, status, startDate: '2026-01-01', endDate, ...extra });
@@ -170,5 +171,14 @@ describe('T1.8 & T2.4: buildTerminationPayload, canConfirmTermination, computeMe
       }),
       { electricity: 250, water: 30 }
     );
+  });
+
+  test('formatDobInput tự động chèn dấu / theo định dạng DD/MM/YYYY', () => {
+    assert.equal(formatDobInput(''), '');
+    assert.equal(formatDobInput('12'), '12');
+    assert.equal(formatDobInput('120'), '12/0');
+    assert.equal(formatDobInput('1205'), '12/05');
+    assert.equal(formatDobInput('12052000'), '12/05/2000');
+    assert.equal(formatDobInput('12-05-200099'), '12/05/2000');
   });
 });
