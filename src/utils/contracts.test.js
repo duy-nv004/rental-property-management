@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   contractFilterKeys, filterContracts, compareEndDate, parseInventory, contractStats,
   buildTerminationPayload, canConfirmTermination, computeMeterUsage, buildMeterSyncPayload,
+  getRoomLastMeterReadings,
 } from './contracts.js';
 
 const TODAY = new Date('2026-10-10T00:00:00');
@@ -153,5 +154,21 @@ describe('T1.8 & T2.4: buildTerminationPayload, canConfirmTermination, computeMe
       waterReset: false,
       resetReason: 'Thay công tơ điện mới ngày 02/11',
     });
+  });
+
+  test('getRoomLastMeterReadings trả về chỉ số điện/nước lớn nhất hoặc null khi phòng chưa có dữ liệu', () => {
+    assert.deepEqual(getRoomLastMeterReadings(null), { electricity: null, water: null });
+    assert.deepEqual(getRoomLastMeterReadings({ readings: [] }), { electricity: null, water: null });
+    assert.deepEqual(
+      getRoomLastMeterReadings({
+        readings: [
+          { type: 'electricity', readingValue: 100 },
+          { type: 'electricity', readingValue: 250 },
+          { type: 'water', readingValue: 12 },
+          { type: 'water', readingValue: 30 },
+        ],
+      }),
+      { electricity: 250, water: 30 }
+    );
   });
 });

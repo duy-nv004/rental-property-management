@@ -120,3 +120,24 @@ export const buildMeterSyncPayload = (roomId, input = {}, period) => {
   }
   return payload;
 };
+
+/**
+ * Lấy chỉ số điện/nước cuối (lớn nhất) đã từng ghi nhận của phòng từ danh sách readings.
+ * Dùng làm giá trị gợi ý & mốc tối thiểu (min) khi lập hợp đồng mới cho phòng đã từng cho thuê.
+ */
+export const getRoomLastMeterReadings = (room) => {
+  const readings = Array.isArray(room?.readings) ? room.readings : [];
+  let electricity = null;
+  let water = null;
+  for (const r of readings) {
+    const val = Number(r?.readingValue);
+    if (!Number.isFinite(val)) continue;
+    if (r.type === 'electricity' && (electricity === null || val > electricity)) {
+      electricity = val;
+    }
+    if (r.type === 'water' && (water === null || val > water)) {
+      water = val;
+    }
+  }
+  return { electricity, water };
+};

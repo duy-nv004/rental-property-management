@@ -10,7 +10,7 @@ import contractService from '../../services/contractService';
 import buildingService from '../../services/buildingService';
 import authService from '../../services/authService';
 import aiService from '../../services/aiService';
-import { filterContracts, parseInventory, buildTerminationPayload, canConfirmTermination } from '../../utils/contracts';
+import { filterContracts, parseInventory, buildTerminationPayload, canConfirmTermination, getRoomLastMeterReadings } from '../../utils/contracts';
 import { buildPrintableContractHtml, openPrintDocument } from '../../utils/exportReport';
 
 import { useState, useEffect, useCallback } from 'react';
@@ -66,6 +66,7 @@ const ContractManager = () => {
   const [selectedContract, setSelectedContract] = useState(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [form] = Form.useForm();
+  const watchedRoomId = Form.useWatch('roomId', form);
 
   // State Ký số Chủ nhà (Bên A)
   const [signatureModalVisible, setSignatureModalVisible] = useState(false);
@@ -273,6 +274,7 @@ const ContractManager = () => {
     const chosenBuilding = buildings.find(b => b.id === initialBuildingId);
     const landlordAddress = chosenBuilding ? (chosenBuilding.address || chosenBuilding.name) : '';
     const roomLookup = allRooms.find(r => r.id === roomId) || rooms.find(r => r.id === roomId) || booking?.room;
+    const lastMeters = getRoomLastMeterReadings(roomLookup);
 
     setSelectedBuildingId(initialBuildingId);
     form.setFieldsValue({
@@ -292,8 +294,8 @@ const ContractManager = () => {
       numTenants: 1,
       paymentDay: 30,
       firstLastMonthPolicy: 'full',
-      initialElectricity: 0,
-      initialWater: 0
+      initialElectricity: lastMeters.electricity ?? 0,
+      initialWater: lastMeters.water ?? 0
     });
 
     setInventoryList([
@@ -1058,7 +1060,7 @@ const ContractManager = () => {
                     placeholder="Chọn tòa nhà"
                     onChange={(val) => {
                       setSelectedBuildingId(val);
-                      form.setFieldsValue({ roomId: undefined });
+                      form.setFieldsValue({ roomId: undefined, initialElectricity: 0, initialWater: 0 });
 
                       const chosenBuilding = buildings.find(b => b.id === val);
                       if (chosenBuilding) {
@@ -1094,7 +1096,15 @@ const ContractManager = () => {
                   <Select
                     placeholder="Chọn phòng trống"
                     disabled={!selectedBuildingId}
-                    onChange={(val) => form.setFieldsValue({ rentPrice: Number(selectableRooms.find(r => r.id === val)?.price) || undefined })}
+                    onChange={(val) => {
+                      const chosenRoom = selectableRooms.find(r => r.id === val);
+                      const lastMeters = getRoomLastMeterReadings(chosenRoom);
+                      form.setFieldsValue({
+                        rentPrice: Number(chosenRoom?.price) || undefined,
+                        initialElectricity: lastMeters.electricity ?? 0,
+                        initialWater: lastMeters.water ?? 0,
+                      });
+                    }}
                   >
                     {selectableRooms
                       .filter(r => r.buildingId === selectedBuildingId)
@@ -1317,16 +1327,42 @@ const ContractManager = () => {
                     />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="initialElectricity" label="Chỉ số ĐIỆN ban đầu (kWh):" rules={[{ required: true, message: 'Nhập số điện!' }]}>
-                    <InputNumber min={0} className="w-full" placeholder="Ví dụ: 10450" />
-                  </Form.Item>
-                </Col>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="initialWater" label="Chỉ số NƯỚC ban đầu (m³):" rules={[{ required: true, message: 'Nhập số nước!' }]}>
-                    <InputNumber min={0} className="w-full" placeholder="Ví dụ: 120" />
-                  </Form.Item>
-                </Col>
+                {(() => {
+                  const selectedRoom = allRooms.find(r => r.id === watchedRoomId) || rooms.find(r => r.id === watchedRoomId) || activeBooking?.room;
+                  const lastMeters = getRoomLastMeterReadings(selectedRoom);
+                  return (
+                    <>
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          name="initialElectricity"
+                          label="Chỉ số ĐIỆN ban đầu (kWh):"
+                          rules={[{ required: true, message: 'Nhập số điện!' }]}
+                          extra={lastMeters.electricity !== null ? (
+                            <span style={{ fontSize: 12, color: '#64748b' }}>
+                              Chỉ số điện cuối của phòng (min): <strong>{lastMeters.electricity.toLocaleString('vi-VN')} kWh</strong>
+                            </span>
+                          ) : null}
+                        >
+                          <InputNumber min={lastMeters.electricity ?? 0} className="w-full" placeholder="Ví dụ: 10450" />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          name="initialWater"
+                          label="Chỉ số NƯỚC ban đầu (m³):"
+                          rules={[{ required: true, message: 'Nhập số nước!' }]}
+                          extra={lastMeters.water !== null ? (
+                            <span style={{ fontSize: 12, color: '#64748b' }}>
+                              Chỉ số nước cuối của phòng (min): <strong>{lastMeters.water.toLocaleString('vi-VN')} m³</strong>
+                            </span>
+                          ) : null}
+                        >
+                          <InputNumber min={lastMeters.water ?? 0} className="w-full" placeholder="Ví dụ: 120" />
+                        </Form.Item>
+                      </Col>
+                    </>
+                  );
+                })()}
               </Row>
 
               <Form.Item name="hasCustomPrices" valuePropName="checked">
