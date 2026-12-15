@@ -530,12 +530,19 @@ const ContractManager = () => {
     setSubmitLoading(true);
     try {
       const response = await contractService.terminateContract(terminateTarget.id, terminationBody());
-      message.success(response.message || 'Thanh lý hợp đồng thành công!');
+      message.success(response?.message || 'Thanh lý hợp đồng thành công!');
       setTerminateTarget(null);
       fetchData();
     } catch (err) {
       console.error('Error terminating contract:', err);
-      message.error(err.response?.data?.message || 'Không thể thanh lý hợp đồng.');
+      if (!err.response) {
+        // Timeout hoặc mất kết nối sau khi gửi: đồng bộ lại dữ liệu để xác nhận trạng thái thực tế
+        message.warning('Kết nối phản hồi chậm. Đang kiểm tra lại trạng thái hợp đồng...');
+        setTerminateTarget(null);
+        fetchData();
+      } else {
+        message.error(err.response?.data?.message || 'Không thể thanh lý hợp đồng.');
+      }
     } finally {
       setSubmitLoading(false);
     }

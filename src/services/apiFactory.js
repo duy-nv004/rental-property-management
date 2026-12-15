@@ -79,7 +79,7 @@ export const createContractService = (http) => ({
   getContractDetail: (id) => http.get(`/contracts/${id}`),
   createContract: (formData) => http.post('/contracts/create', formData, MULTIPART_CONFIG),
   settlementPreview: (id, payload) => http.post(`/contracts/${id}/settlement-preview`, payload),
-  terminateContract: (id, payload) => http.post(`/contracts/${id}/terminate`, payload),
+  terminateContract: (id, payload) => http.post(`/contracts/${id}/terminate`, payload, { timeout: 30000 }),
   cancelContract: (id) => http.put(`/contracts/${id}/cancel`),
   renewContract: (id, payload) => http.post(`/contracts/${id}/renew`, payload),
   getRequests: () => http.get('/contracts/requests'),
