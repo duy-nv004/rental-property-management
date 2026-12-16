@@ -155,3 +155,29 @@ test('profile: đổi mật khẩu + modal người ở cùng vừa màn hình',
   await expectTall(dialog.getByRole('button', { name: 'Thêm' }));
   await expectNoPageScroll(page);
 });
+
+test('contract: trang A4 vừa chiều ngang điện thoại và hai chữ ký căn ngang', async ({ page }) => {
+  await open(page, '/tenant/contract');
+  const pages = page.locator('.a4-page');
+  await expect(pages.first()).toBeVisible();
+  const pageCount = await pages.count();
+  expect(pageCount).toBeGreaterThanOrEqual(2);
+  for (let i = 0; i < pageCount; i += 1) {
+    const b = await box(pages.nth(i));
+    expect(b.w, `a4-page[${i}] width ${b.w}`).toBeLessThanOrEqual(W);
+    expect(b.x + b.w, `a4-page[${i}] right edge`).toBeLessThanOrEqual(W + 1);
+  }
+  const signs = page.locator('.paper-sign');
+  await expect(signs).toHaveCount(2);
+  const s1 = await signs.nth(0).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width };
+  });
+  const s2 = await signs.nth(1).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width };
+  });
+  expect(Math.abs(s1.y - s2.y), 'hai chữ ký phải nằm cùng hàng ngang').toBeLessThan(10);
+  expect(s1.x + s1.w, 'hai chữ ký không chồng lên nhau').toBeLessThanOrEqual(s2.x + 2);
+  await expectNoPageScroll(page);
+});
