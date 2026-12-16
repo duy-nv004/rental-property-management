@@ -760,6 +760,9 @@ body {
 }
 .a4-page-body {
   flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 .a4-page-footer {
   margin-top: 24px;
@@ -774,13 +777,17 @@ body {
   .a4-viewer-backdrop { padding: 12px 8px; gap: 14px; }
   .a4-page {
     width: 100%;
+    max-width: 100%;
     min-width: 0;
     min-height: auto;
     padding: 18px 14px 14px;
     font-size: 13.5px;
     overflow-wrap: break-word;
+    overflow-x: hidden;
   }
   .a4-page .paper-title { font-size: 17px; }
+  .a4-page .paper-section { min-width: 0; max-width: 100%; }
+  .a4-page .scroll-x .inv-table { min-width: 0; font-size: 12px; }
   .a4-page input[type="file"] { max-width: 100%; width: 100%; }
 }
 @media print {
@@ -939,7 +946,8 @@ body {
 .list-stack > *, .ant-col, .ant-card, .ant-card-body { min-width: 0; }
 .ant-descriptions-view { overflow-x: auto; }
 /* Tiện ích cho page agent: bọc nội dung rộng (bảng HTML, hàng nút dài) */
-.scroll-x { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ant-layout-content, .page-shell, .tenant-page { min-width: 0; max-width: 100%; }
+.scroll-x { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 /* Hàng filter/hành động tự xuống dòng; trên phone mỗi control full width */
 .toolbar-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 

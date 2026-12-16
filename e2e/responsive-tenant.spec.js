@@ -157,7 +157,18 @@ test('profile: đổi mật khẩu + modal người ở cùng vừa màn hình',
 });
 
 test('contract: trang A4 vừa chiều ngang điện thoại và hai chữ ký căn ngang', async ({ page }) => {
-  await open(page, '/tenant/contract');
+  await open(page, '/tenant/contract', {
+    'GET /tenant/summary': {
+      ...tenantSummary,
+      contract: {
+        ...tenantSummary.contract,
+        inventory: JSON.stringify([
+          { name: 'Giường ngủ', quantity: 1, status: 'Bình thường' },
+          { name: 'Điều hòa + điều khiển', quantity: 1, status: 'Bình thường' },
+        ]),
+      },
+    },
+  });
   const pages = page.locator('.a4-page');
   await expect(pages.first()).toBeVisible();
   const pageCount = await pages.count();
