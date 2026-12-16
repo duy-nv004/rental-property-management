@@ -276,12 +276,16 @@ const ContractManager = () => {
     const roomLookup = allRooms.find(r => r.id === roomId) || rooms.find(r => r.id === roomId) || booking?.room;
     const lastMeters = getRoomLastMeterReadings(roomLookup);
 
+    const roomDeposit = Number(roomLookup?.depositAmount) > 0
+      ? Number(roomLookup.depositAmount)
+      : (Number(roomLookup?.price) > 0 ? Number(roomLookup.price) : undefined);
+
     setSelectedBuildingId(initialBuildingId);
     form.setFieldsValue({
       buildingId: initialBuildingId,
       roomId: roomId,
       rentPrice: roomLookup?.price !== undefined ? Number(roomLookup.price) : undefined,
-      deposit: booking ? (Number(booking.depositAmount) || Number(roomLookup?.price) || undefined) : undefined,
+      deposit: booking ? (Number(booking.depositAmount) || roomDeposit) : roomDeposit,
       tenantId: booking?.tenantId || undefined,
       tenantName: booking?.tenant?.name || booking?.guestName || undefined,
       tenantPhone: booking?.tenant?.phone || booking?.guestPhone || undefined,
@@ -1060,7 +1064,7 @@ const ContractManager = () => {
                     placeholder="Chọn tòa nhà"
                     onChange={(val) => {
                       setSelectedBuildingId(val);
-                      form.setFieldsValue({ roomId: undefined, initialElectricity: 0, initialWater: 0 });
+                      form.setFieldsValue({ roomId: undefined, rentPrice: undefined, deposit: undefined, initialElectricity: 0, initialWater: 0 });
 
                       const chosenBuilding = buildings.find(b => b.id === val);
                       if (chosenBuilding) {
@@ -1099,8 +1103,12 @@ const ContractManager = () => {
                     onChange={(val) => {
                       const chosenRoom = selectableRooms.find(r => r.id === val);
                       const lastMeters = getRoomLastMeterReadings(chosenRoom);
+                      const roomDeposit = Number(chosenRoom?.depositAmount) > 0
+                        ? Number(chosenRoom.depositAmount)
+                        : (Number(chosenRoom?.price) > 0 ? Number(chosenRoom.price) : undefined);
                       form.setFieldsValue({
                         rentPrice: Number(chosenRoom?.price) || undefined,
+                        deposit: roomDeposit,
                         initialElectricity: lastMeters.electricity ?? 0,
                         initialWater: lastMeters.water ?? 0,
                       });
