@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Table, Select, InputNumber, Input, Checkbox, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
-import { Calculator, CheckCircle2, Save, Camera, ArrowRight, AlertTriangle, Send } from 'lucide-react';
+import { Calculator, Save, Camera, ArrowRight, AlertTriangle, Send } from 'lucide-react';
 import buildingService from '../../services/buildingService';
 import invoiceService from '../../services/invoiceService';
 import aiService from '../../services/aiService';
@@ -10,6 +10,89 @@ import PageHeader from '../../components/admin/PageHeader';
 import LiveScannerModal from '../../components/LiveScannerModal';
 import { computeMeterUsage, buildMeterSyncPayload } from '../../utils/contracts';
 import { getLatestReading as getLatestReadingUtil, computeUsageAnomaly } from '../../utils/utilityAnomaly';
+
+const MeterCell = ({
+  room,
+  type,
+  prevValue,
+  unit,
+  roomInput = {},
+  scanning = false,
+  closed = false,
+  currentReading,
+  currentPeriod,
+  onInputChange,
+  onOpenScanner,
+}) => {
+  const currentVal = roomInput[type];
+  const resetField = type === 'electricity' ? 'electricityReset' : 'waterReset';
+  const isTypeReset = Boolean(roomInput[resetField]);
+  const used = computeMeterUsage(currentVal, prevValue, isTypeReset);
+  const label = type === 'electricity' ? 'điện' : 'nước';
+  const anomaly = computeUsageAnomaly({
+    currentReadingVal: currentVal,
+    roomReadings: room?.readings,
+    type,
+    currentPeriod,
+  });
+
+  if (closed) {
+    return (
+      <Space direction="vertical" size={4}>
+        <Tag color="green">Đã chốt kỳ này</Tag>
+        <span style={{ fontSize: 13 }}><b>{prevValue} → {currentReading ?? '?'}</b> {unit}</span>
+      </Space>
+    );
+  }
+
+  return (
+    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+      <div style={{ fontSize: 12, color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span>Số cũ: <b style={{ color: '#0F172A' }}>{prevValue}</b></span>
+        <Checkbox
+          checked={isTypeReset}
+          onChange={(e) => onInputChange(room.id, resetField, e.target.checked)}
+        >
+          <span style={{ fontSize: 11 }}>Thay đồng hồ</span>
+        </Checkbox>
+      </div>
+      <Space size={6}>
+        <InputNumber
+          min={isTypeReset ? 0 : prevValue}
+          placeholder="Chỉ số mới"
+          aria-label={`Chỉ số ${label} mới của phòng ${room.roomNumber}`}
+          value={currentVal}
+          onChange={(val) => onInputChange(room.id, type, val)}
+          style={{ width: 120 }}
+        />
+        <Tooltip title={`Mở camera quét số ${label} trực tiếp (có chọn ảnh dự phòng)`}>
+          <Button
+            shape="circle"
+            aria-label={`Quét số ${label} phòng ${room.roomNumber}`}
+            icon={<Camera size={15} />}
+            loading={scanning}
+            onClick={() => onOpenScanner({ roomId: room.id, roomNumber: room.roomNumber, type, label })}
+          />
+        </Tooltip>
+      </Space>
+      <Space size={4} wrap>
+        {used !== null && used >= 0 && (
+          <Tag color="cyan">
+            Dùng {used} {unit}
+          </Tag>
+        )}
+        {anomaly && (
+          <Tooltip title={`Tiêu thụ ${anomaly.used} ${unit}, tăng ${anomaly.percent}% so với mức trung bình (${anomaly.avg} ${unit}). Vui lòng kiểm tra lại đồng hồ hoặc xem có sự cố rò rỉ không!`}>
+            <Tag color="warning" style={{ fontSize: 11, cursor: 'help', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <AlertTriangle size={12} aria-hidden="true" />
+              {anomaly.msg}
+            </Tag>
+          </Tooltip>
+        )}
+      </Space>
+    </Space>
+  );
+};
 
 const UtilityManagement = () => {
   const navigate = useNavigate();
@@ -28,8 +111,6 @@ const UtilityManagement = () => {
   const [telegramNotifying, setTelegramNotifying] = useState(false);
   const [bulkInvoiceSummary, setBulkInvoiceSummary] = useState(null);
 
-  const [invoiceResult, setInvoiceResult] = useState(null);
-  const [qrModalVisible, setQrModalVisible] = useState(false);
   const [scanningStates, setScanningStates] = useState({});
   const [scannerTarget, setScannerTarget] = useState(null);
 
@@ -171,15 +252,13 @@ const UtilityManagement = () => {
       );
 
       // B2: Tạo hóa đơn tháng
-      const response = await invoiceService.generateInvoice({
+      await invoiceService.generateInvoice({
         roomId: room.id,
         month: currentMonth,
         year: currentYear
       });
 
-      message.success(`Đã chốt số & xuất hóa đơn cho phòng ${room.roomNumber}!`);
-      setInvoiceResult(response.invoice);
-      setQrModalVisible(true);
+      message.success(`Đã xuất hóa đơn phòng ${room.roomNumber} và gửi Telegram cho khách thuê!`);
 
       await fetchData();
     } catch (err) {
@@ -322,77 +401,6 @@ const UtilityManagement = () => {
   // Danh sách phòng đang thuê của tòa nhà được chọn
   const filteredRooms = rooms.filter(r => r.buildingId === selectedBuildingId && r.status === 'occupied');
 
-  // Ô nhập chỉ số kèm nút quét ảnh bằng AI
-  const MeterCell = ({ room, type, prevValue, unit }) => {
-    const roomInput = readingsInput[room.id] || {};
-    const currentVal = roomInput[type];
-    const used = computeMeterUsage(currentVal, prevValue);
-    const scanning = scanningStates[`${room.id}-${type}`];
-    const label = type === 'electricity' ? 'điện' : 'nước';
-    const anomaly = checkUsageAnomaly(room, type, currentVal);
-
-    if (isClosed(room)) {
-      const cur = getCurrentReading(room.readings, type);
-      return (
-        <Space direction="vertical" size={4}>
-          <Tag color="green">Đã chốt kỳ này</Tag>
-          <span style={{ fontSize: 13 }}><b>{prevValue} → {cur ?? '?'}</b> {unit}</span>
-        </Space>
-      );
-    }
-
-    const resetField = type === 'electricity' ? 'electricityReset' : 'waterReset';
-    const isTypeReset = Boolean(readingsInput[room.id]?.[resetField]);
-
-    return (
-      <Space direction="vertical" size={4} style={{ width: '100%' }}>
-        <div style={{ fontSize: 12, color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span>Số cũ: <b style={{ color: '#0F172A' }}>{prevValue}</b></span>
-          <Checkbox
-            checked={isTypeReset}
-            onChange={(e) => handleInputChange(room.id, resetField, e.target.checked)}
-          >
-            <span style={{ fontSize: 11 }}>Thay đồng hồ</span>
-          </Checkbox>
-        </div>
-        <Space size={6}>
-          <InputNumber
-            min={isTypeReset ? 0 : prevValue}
-            placeholder="Chỉ số mới"
-            aria-label={`Chỉ số ${label} mới của phòng ${room.roomNumber}`}
-            value={currentVal}
-            onChange={(val) => handleInputChange(room.id, type, val)}
-            style={{ width: 120 }}
-          />
-          <Tooltip title={`Mở camera quét số ${label} trực tiếp (có chọn ảnh dự phòng)`}>
-            <Button
-              shape="circle"
-              aria-label={`Quét số ${label} phòng ${room.roomNumber}`}
-              icon={<Camera size={15} />}
-              loading={scanning}
-              onClick={() => setScannerTarget({ roomId: room.id, roomNumber: room.roomNumber, type, label })}
-            />
-          </Tooltip>
-        </Space>
-        <Space size={4} wrap>
-          {used !== null && used >= 0 && (
-            <Tag color="cyan">
-              Dùng {used} {unit}
-            </Tag>
-          )}
-          {anomaly && (
-            <Tooltip title={`Tiêu thụ ${anomaly.used} ${unit}, tăng ${anomaly.percent}% so với mức trung bình (${anomaly.avg} ${unit}). Vui lòng kiểm tra lại đồng hồ hoặc xem có sự cố rò rỉ không!`}>
-              <Tag color="warning" style={{ fontSize: 11, cursor: 'help', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <AlertTriangle size={12} aria-hidden="true" />
-                {anomaly.msg}
-              </Tag>
-            </Tooltip>
-          )}
-        </Space>
-      </Space>
-    );
-  };
-
   const columns = [
     {
       title: 'Phòng & Khách',
@@ -413,7 +421,19 @@ const UtilityManagement = () => {
       key: 'electricity',
       width: 210,
       render: (_, record) => (
-        <MeterCell room={record} type="electricity" prevValue={getLatestReading(record.readings, 'electricity')} unit="kWh" />
+        <MeterCell
+          room={record}
+          type="electricity"
+          prevValue={getLatestReading(record.readings, 'electricity')}
+          unit="kWh"
+          roomInput={readingsInput[record.id]}
+          scanning={Boolean(scanningStates[`${record.id}-electricity`])}
+          closed={isClosed(record)}
+          currentReading={getCurrentReading(record.readings, 'electricity')}
+          currentPeriod={currentPeriod}
+          onInputChange={handleInputChange}
+          onOpenScanner={setScannerTarget}
+        />
       )
     },
     {
@@ -421,7 +441,19 @@ const UtilityManagement = () => {
       key: 'water',
       width: 210,
       render: (_, record) => (
-        <MeterCell room={record} type="water" prevValue={getLatestReading(record.readings, 'water')} unit="m³" />
+        <MeterCell
+          room={record}
+          type="water"
+          prevValue={getLatestReading(record.readings, 'water')}
+          unit="m³"
+          roomInput={readingsInput[record.id]}
+          scanning={Boolean(scanningStates[`${record.id}-water`])}
+          closed={isClosed(record)}
+          currentReading={getCurrentReading(record.readings, 'water')}
+          currentPeriod={currentPeriod}
+          onInputChange={handleInputChange}
+          onOpenScanner={setScannerTarget}
+        />
       )
     },
     {
@@ -543,45 +575,6 @@ const UtilityManagement = () => {
           />
         )}
       </Card>
-
-      {/* MODAL KẾT QUẢ XUẤT HÓA ĐƠN CHI TIẾT */}
-      <Modal
-        title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><CheckCircle2 size={20} color="#15803D" aria-hidden="true" /> Đã xuất hóa đơn &amp; gửi Telegram</span>}
-        open={qrModalVisible}
-        onCancel={() => setQrModalVisible(false)}
-        footer={[
-          <Button key="financials" icon={<ArrowRight size={15} />} onClick={() => { setQrModalVisible(false); navigate('/landlord/financials'); }}>
-            Thống kê doanh thu
-          </Button>,
-          <Button key="close" type="primary" onClick={() => setQrModalVisible(false)}>
-            Đóng
-          </Button>
-        ]}
-        width={420}
-        centered
-      >
-        {invoiceResult && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 0' }}>
-            <div style={{ fontSize: 13, color: '#475569' }}>Tổng số tiền hóa đơn</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#DC2626', marginBottom: 16 }}>{formatVND(invoiceResult.total)}</div>
-
-            <div style={{ background: '#F8FAFC', padding: 12, borderRadius: 12, border: '1px solid #E2E8F0', marginBottom: 16 }}>
-              <img
-                src={invoiceResult.qrCode}
-                alt={`Mã VietQR thanh toán hóa đơn ${formatVND(invoiceResult.total)}`}
-                style={{ width: 220, height: 220, display: 'block', borderRadius: 8 }}
-              />
-            </div>
-
-            <Alert
-              type="success"
-              showIcon
-              message="Đã gửi Telegram & tích hợp SePay"
-              description="Thông báo kèm mã VietQR đã được gửi tới khách thuê. Khi khách quét QR thanh toán, SePay tự động gạch nợ và cập nhật doanh thu."
-            />
-          </div>
-        )}
-      </Modal>
 
       {/* MODAL KẾT QUẢ XUẤT HÓA ĐƠN HÀNG LOẠT */}
       <Modal
