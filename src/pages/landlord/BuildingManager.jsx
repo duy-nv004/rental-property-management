@@ -7,11 +7,12 @@ import {
 import { 
   Plus, MapPin, Trash2, Building, Settings, Home, 
   User, AlertTriangle, Clock, CheckCircle2, ArrowRight, ArrowLeft, Edit2,
-  FileSignature, Zap, Users, Maximize2, RotateCcw, Wrench, Navigation, Image as ImageIcon, Lock
+  FileSignature, Zap, Users, Maximize2, RotateCcw, Wrench, Navigation, Image as ImageIcon, Lock, Sparkles, Copy
 } from 'lucide-react';
 import PageHeader from '../../components/admin/PageHeader';
 import QuotaSelectionModal from '../../components/landlord/QuotaSelectionModal';
 import buildingService from '../../services/buildingService';
+import aiService from '../../services/aiService';
 import { vndFormatter, vndParser } from '../../utils/formRules';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -687,6 +688,9 @@ const BuildingManager = () => {
   const [editRoomFileList, setEditRoomFileList] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [submitLoading, setSubmitLoading] = useState(false);
+  const [aiDescLoading, setAiDescLoading] = useState(false);
+  const [aiDescTone, setAiDescTone] = useState('public_seo');
+  const [aiGeneratedTitle, setAiGeneratedTitle] = useState('');
   const [quotaStatus, setQuotaStatus] = useState(null);
   const [quotaModalOpen, setQuotaModalOpen] = useState(false);
 
@@ -1022,6 +1026,127 @@ const BuildingManager = () => {
       setSubmitLoading(false);
     }
   };
+
+  const handleGenerateRoomDescription = async (formInstance, buildingObj) => {
+    const vals = formInstance.getFieldsValue();
+    if (!vals.roomNumber && !vals.price && !vals.area) {
+      message.warning('Vui lòng nhập ít nhất số phòng, giá thuê hoặc diện tích trước khi tạo mô tả.');
+      return;
+    }
+    setAiDescLoading(true);
+    try {
+      const res = await aiService.generateRoomDescription({
+        roomNumber: vals.roomNumber,
+        price: vals.price,
+        depositAmount: vals.depositAmount,
+        area: vals.area,
+        capacity: vals.capacity,
+        amenities: Array.isArray(vals.amenities) ? vals.amenities : [],
+        buildingName: buildingObj?.name,
+        address: buildingObj?.address,
+        district: buildingObj?.district,
+        city: buildingObj?.city,
+        tone: aiDescTone,
+      });
+      if (res?.title) setAiGeneratedTitle(res.title);
+      if (res?.description) {
+        formInstance.setFieldsValue({ description: res.description });
+        message.success('AI đã tạo mô tả phòng thành công!');
+      }
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể tạo mô tả phòng lúc này.');
+    } finally {
+      setAiDescLoading(false);
+    }
+  };
+
+  const handleCopyRoomPost = async (formInstance) => {
+    const desc = formInstance.getFieldValue('description') || '';
+    const fullText = aiGeneratedTitle ? `${aiGeneratedTitle}\n\n${desc}` : desc;
+    if (!fullText.trim()) {
+      message.warning('Chưa có nội dung mô tả để sao chép.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(fullText);
+      message.success('Đã sao chép tin đăng vào bộ nhớ tạm!');
+    } catch {
+      message.error('Không thể sao chép tự động, vui lòng bôi đen và copy thủ công.');
+    }
+  };
+
+  const renderAiDescriptionField = (formInstance, buildingObj) => (
+    <div style={{ marginBottom: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+          marginBottom: 8,
+        }}
+      >
+        <label style={{ fontWeight: 500, color: '#0F172A' }}>
+          Mô tả phòng &amp; tối ưu tin đăng
+        </label>
+        <Space size={6} wrap>
+          <Select
+            size="small"
+            aria-label="Phong cách viết mô tả"
+            value={aiDescTone}
+            onChange={setAiDescTone}
+            style={{ width: 155 }}
+            options={[
+              { label: 'Trang Public (SEO)', value: 'public_seo' },
+              { label: 'Đăng Facebook / Zalo', value: 'social' },
+            ]}
+          />
+          <Button
+            size="small"
+            type="primary"
+            ghost
+            data-testid="ai-generate-desc-btn"
+            loading={aiDescLoading}
+            icon={<Sparkles size={13} aria-hidden="true" />}
+            onClick={() => handleGenerateRoomDescription(formInstance, buildingObj)}
+          >
+            AI viết mô tả
+          </Button>
+          <Button
+            size="small"
+            data-testid="ai-copy-desc-btn"
+            icon={<Copy size={13} aria-hidden="true" />}
+            onClick={() => handleCopyRoomPost(formInstance)}
+          >
+            Copy tin
+          </Button>
+        </Space>
+      </div>
+      {aiGeneratedTitle && (
+        <div
+          style={{
+            marginBottom: 8,
+            padding: '6px 10px',
+            borderRadius: 6,
+            background: '#F0FDFA',
+            border: '1px solid #99F6E4',
+            fontSize: 12,
+            color: '#0F766E',
+          }}
+        >
+          <strong>Tiêu đề gợi ý:</strong> {aiGeneratedTitle}
+        </div>
+      )}
+      <Form.Item name="description" style={{ marginBottom: 0 }}>
+        <Input.TextArea
+          data-testid="room-description-input"
+          rows={4}
+          placeholder="Mô tả chi tiết phòng trọ (có thể bấm 'AI viết mô tả' để tự động tạo)..."
+        />
+      </Form.Item>
+    </div>
+  );
 
   // ─── XÓA PHÒNG ──────────────────────────────────────────────────────────────
   const handleDeleteRoom = async (roomId) => {
@@ -1671,6 +1796,7 @@ const BuildingManager = () => {
               options={ROOM_AMENITY_OPTIONS.map((a) => ({ label: a, value: a }))}
             />
           </Form.Item>
+          {renderAiDescriptionField(roomForm, selectedBuilding)}
           <Form.Item label="Ảnh phòng (tối đa 5 ảnh)" style={{ marginBottom: 0 }}>
             <Upload
               listType="picture-card"
@@ -1762,6 +1888,7 @@ const BuildingManager = () => {
               options={ROOM_AMENITY_OPTIONS.map((a) => ({ label: a, value: a }))}
             />
           </Form.Item>
+          {renderAiDescriptionField(editRoomForm, selectedBuilding)}
           <Form.Item label="Ảnh phòng (tối đa 5 ảnh)" style={{ marginBottom: selectedRoom?.contracts?.length ? 12 : 0 }}>
             <Upload
               listType="picture-card"

@@ -1,6 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
-import { Bot, Building2, X, SendHorizontal, Loader2, Check, Ban, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Bot, Building2, X, SendHorizontal, Loader2, Check, Ban, AlertCircle, AlertTriangle, CheckCircle2, Mic, Square } from 'lucide-react';
 import chatService from '../../services/chatService';
+import aiService from '../../services/aiService';
+import useVoiceRecorder from '../../hooks/useVoiceRecorder';
 import {
   actionCardLabels,
   appendMessage,
@@ -45,6 +47,10 @@ const renderMessageContent = (content) => {
 const ChatWidget = () => {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [transcribing, setTranscribing] = useState(false);
+  const [autoSendVoice, setAutoSendVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
   const [executing, setExecuting] = useState(false);
   const [input, setInput] = useState('');
   // Lời chào mở đầu phụ thuộc vai trò; widget chỉ hiện khi đã đăng nhập
@@ -52,27 +58,59 @@ const ChatWidget = () => {
     { role: 'assistant', content: welcomeMessage(localStorage.getItem('role')) },
   ]);
   const listRef = useRef(null);
+  const inputRef = useRef(null);
+  const abortStreamRef = useRef(null);
 
   const role = (localStorage.getItem('role') || '').toLowerCase();
+  const canUseVoice = role === 'landlord' || role === 'admin';
   const suggestions = suggestionsForRole(role);
 
   // Cuộn xuống tin nhắn mới nhất
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, sending, executing, open]);
+  }, [messages, sending, streamingText, executing, open]);
 
-  const ask = async (question) => {
+  useEffect(() => () => {
+    if (abortStreamRef.current) abortStreamRef.current.abort();
+  }, []);
+
+  const ask = useCallback(async (question) => {
     const check = validateQuestion(question);
     if (!check.ok || sending) return;
 
     const history = appendMessage(messages, { role: 'user', content: check.value });
     setMessages(history);
     setInput('');
+    setVoiceError('');
     setSending(true);
+    setStreamingText('');
+
+    const controller = new AbortController();
+    abortStreamRef.current = controller;
+    let receivedAnyToken = false;
+
     try {
-      // axios interceptor trả thẳng body -> response là { reply, pendingAction?, warning? }
-      const data = await chatService.sendMessage(history);
+      let data = null;
+      try {
+        data = await chatService.sendMessageStream(history, {
+          signal: controller.signal,
+          onToken: (delta) => {
+            receivedAnyToken = true;
+            setStreamingText((prev) => prev + delta);
+          },
+        });
+      } catch (streamErr) {
+        if (controller.signal.aborted) return;
+        // Fallback sang endpoint /chat thường nếu chưa nhận token nào
+        if (!receivedAnyToken) {
+          data = await chatService.sendMessage(history);
+        } else {
+          throw streamErr;
+        }
+      }
+
+      if (!data) return;
       setMessages(appendMessage(history, {
         role: 'assistant',
         content: data.reply,
@@ -80,11 +118,46 @@ const ChatWidget = () => {
         warning: data.warning || null,
       }));
     } catch (err) {
-      setMessages(appendMessage(history, { role: 'assistant', content: errorMessage(err) }));
+      if (!controller.signal.aborted) {
+        setMessages(appendMessage(history, { role: 'assistant', content: errorMessage(err) }));
+      }
     } finally {
+      abortStreamRef.current = null;
+      setStreamingText('');
       setSending(false);
     }
-  };
+  }, [messages, sending]);
+
+  const handleVoiceRecorded = useCallback(async (blob, mimeType) => {
+    setTranscribing(true);
+    setVoiceError('');
+    try {
+      const ext = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+      const fd = new FormData();
+      fd.append('audio', blob, `voice.${ext}`);
+      const res = await aiService.transcribeAudio(fd);
+      const text = String(res?.text || '').trim();
+      if (!text) {
+        setVoiceError('Không nhận diện được giọng nói rõ ràng.');
+        return;
+      }
+      if (autoSendVoice) {
+        await ask(text);
+      } else {
+        setInput(text);
+        setTimeout(() => inputRef.current?.focus(), 0);
+      }
+    } catch (err) {
+      setVoiceError(errorMessage(err));
+    } finally {
+      setTranscribing(false);
+    }
+  }, [ask, autoSendVoice]);
+
+  const { recording, error: recorderError, start: startRecording, stop: stopRecording } = useVoiceRecorder({
+    maxDurationMs: 30000,
+    onRecorded: handleVoiceRecorded,
+  });
 
   // Người dùng bấm Xác nhận trên thẻ hành động (T2.16)
   const confirmAction = async (msgIndex, tool, params, actionId) => {
@@ -263,8 +336,10 @@ const ChatWidget = () => {
               );
             })}
             {sending && (
-              <div className="chat-msg assistant chat-typing" aria-live="polite">
-                <Loader2 size={14} className="spin" aria-hidden="true" /> Đang soạn...
+              <div className="chat-msg assistant chat-typing" aria-live="polite" data-testid="chat-streaming-msg">
+                {streamingText
+                  ? <div style={{ whiteSpace: 'pre-wrap' }}>{streamingText}</div>
+                  : <><Loader2 size={14} className="spin" aria-hidden="true" /> Đang soạn...</>}
               </div>
             )}
             {/* Gợi ý chỉ hiện khi chưa có hội thoại thật */}
@@ -279,18 +354,85 @@ const ChatWidget = () => {
             )}
           </div>
 
+          {(voiceError || recorderError || recording || transcribing) && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                padding: '6px 12px',
+                fontSize: 12,
+                borderTop: '1px solid #E2E8F0',
+                background: (voiceError || recorderError) ? '#FEF2F2' : '#F0FDFA',
+                color: (voiceError || recorderError) ? '#B91C1C' : '#0F766E',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              {recording && 'Đang ghi âm... Bấm nút dừng khi nói xong.'}
+              {transcribing && <><Loader2 size={12} className="spin" aria-hidden="true" /> Đang chuyển giọng nói thành chữ...</>}
+              {!recording && !transcribing && (voiceError || recorderError)}
+            </div>
+          )}
+
+          {canUseVoice && (
+            <div
+              style={{
+                padding: '4px 12px 0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: 6,
+                fontSize: 11,
+                color: '#64748B',
+              }}
+            >
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoSendVoice}
+                  onChange={(e) => setAutoSendVoice(e.target.checked)}
+                />
+                Tự gửi sau khi nói
+              </label>
+            </div>
+          )}
+
           <form className="chat-input-row" onSubmit={onSubmit}>
             <label className="sr-only" htmlFor="chat-input">Nhập câu hỏi cho trợ lý</label>
             <input
+              ref={inputRef}
               id="chat-input"
               data-testid="chat-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Nhập câu hỏi..."
+              placeholder={recording ? 'Đang nghe...' : 'Nhập câu hỏi...'}
               autoComplete="off"
               maxLength={1000}
             />
+            {canUseVoice && (
+              <button
+                type="button"
+                className="chat-send"
+                data-testid="chat-voice-btn"
+                aria-label={recording ? 'Dừng ghi âm' : 'Nói để nhập lệnh'}
+                aria-pressed={recording}
+                disabled={sending || transcribing}
+                onClick={recording ? stopRecording : startRecording}
+                style={{
+                  background: recording ? '#DC2626' : '#F1F5F9',
+                  color: recording ? '#FFFFFF' : '#0F766E',
+                  border: '1px solid #CBD5E1',
+                }}
+              >
+                {recording
+                  ? <Square size={15} aria-hidden="true" />
+                  : transcribing
+                    ? <Loader2 size={15} className="spin" aria-hidden="true" />
+                    : <Mic size={16} aria-hidden="true" />}
+              </button>
+            )}
             <button
               type="submit"
               className="chat-send"

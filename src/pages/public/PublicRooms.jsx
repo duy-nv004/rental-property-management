@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   ArrowRight,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
 import publicService from '../../services/publicService';
 import axiosInstance from '../../utils/axios';
@@ -71,6 +72,9 @@ const PublicRooms = () => {
   const [page, setPage] = useState(1);
   const [totalRooms, setTotalRooms] = useState(0);
   const [fetchError, setFetchError] = useState(null);
+  const [aiQuery, setAiQuery] = useState('');
+  const [aiSearching, setAiSearching] = useState(false);
+  const [aiExplanation, setAiExplanation] = useState('');
   const pageSize = 24;
 
   const accessToken = localStorage.getItem('accessToken');
@@ -264,6 +268,42 @@ const PublicRooms = () => {
     setGeoCoords(null);
     setRadiusKm('5');
     setSort('newest');
+    setAiQuery('');
+    setAiExplanation('');
+  };
+
+  const handleAiSearch = async (e) => {
+    if (e) e.preventDefault();
+    const q = aiQuery.trim();
+    if (!q) {
+      message.warning('Vui lòng nhập mô tả phòng bạn muốn tìm.');
+      return;
+    }
+    setAiSearching(true);
+    setFetchError(null);
+    try {
+      const res = await publicService.aiSearchRooms({ query: q, page: 1, limit: pageSize });
+      const f = res?.appliedFilters || {};
+      setCity(f.city || undefined);
+      setDistrict(f.district || undefined);
+      setWard(f.ward || undefined);
+      setMaxPrice(f.maxPrice ? String(f.maxPrice) : undefined);
+      setMinArea(f.minArea ? String(f.minArea) : undefined);
+      setCapacity(f.capacity ? String(f.capacity) : undefined);
+      setSelectedAmenities(Array.isArray(f.amenities) ? f.amenities : []);
+      setSearchText(f.search || '');
+      setSort(f.sort || 'newest');
+      setPage(1);
+      setAiExplanation(res?.explanation || 'Đã lọc phòng theo yêu cầu của bạn.');
+      if (Array.isArray(res?.data)) {
+        setRooms(res.data);
+        setTotalRooms(res.pagination?.total ?? res.data.length);
+      }
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể tìm kiếm bằng AI lúc này.');
+    } finally {
+      setAiSearching(false);
+    }
   };
 
   const hasActiveFilters = Boolean(
@@ -527,6 +567,64 @@ const PublicRooms = () => {
           </div>
 
           <div className="public-search-panel">
+            <form
+              onSubmit={handleAiSearch}
+              style={{
+                display: 'flex',
+                gap: 8,
+                marginBottom: 12,
+                paddingBottom: 12,
+                borderBottom: '1px solid #E2E8F0',
+                flexWrap: 'wrap',
+              }}
+            >
+              <Input
+                data-testid="ai-search-input"
+                aria-label="Tìm phòng bằng ngôn ngữ tự nhiên với AI"
+                size="large"
+                allowClear
+                style={{ flex: '1 1 280px' }}
+                prefix={<Sparkles size={16} color="#0F766E" aria-hidden="true" />}
+                placeholder='Hỏi AI: "Tìm phòng dưới 3.5 triệu ở Cầu Giấy, 2 người, có điều hòa"...'
+                value={aiQuery}
+                onChange={(e) => setAiQuery(e.target.value)}
+              />
+              <Button
+                type="primary"
+                htmlType="submit"
+                size="large"
+                loading={aiSearching}
+                data-testid="ai-search-submit"
+                className="public-btn-touch"
+                icon={<Sparkles size={16} aria-hidden="true" />}
+              >
+                Tìm bằng AI
+              </Button>
+            </form>
+
+            {aiExplanation && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="ai-search-explanation"
+                style={{
+                  marginBottom: 12,
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: '#F0FDFA',
+                  border: '1px solid #99F6E4',
+                  color: '#0F766E',
+                  fontSize: 13,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Sparkles size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>{aiExplanation}</span>
+              </div>
+            )}
+
             <div className="public-search-grid">
               <Select
                 id="filter-city"

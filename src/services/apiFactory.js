@@ -1,3 +1,5 @@
+import { consumeSseStream } from '../utils/sseStream.js';
+
 const MULTIPART_CONFIG = { headers: { 'Content-Type': 'multipart/form-data' } };
 
 export const createAuthService = (http) => ({
@@ -124,6 +126,7 @@ export const createTenantService = (http) => ({
 export const createPublicService = (http) => ({
   getLocations: () => http.get('/public/locations'),
   getRooms: (params) => http.get('/public/rooms', { params }),
+  aiSearchRooms: (payload) => http.post('/public/rooms/ai-search', payload, { timeout: 25000 }),
   getRoomDetail: (id) => http.get(`/public/rooms/${id}`),
   createBooking: (payload) => http.post('/public/bookings', payload),
   getBookingStatus: (id, token) =>
@@ -139,10 +142,43 @@ export const createPublicService = (http) => ({
 export const createAiService = (http) => ({
   scanCccd: (formData) => http.post('/ai/scan-cccd', formData, MULTIPART_CONFIG),
   readMeter: (formData) => http.post('/ai/read-meter', formData, MULTIPART_CONFIG),
+  transcribeAudio: (formData) => http.post('/ai/transcribe', formData, { ...MULTIPART_CONFIG, timeout: 45000 }),
+  generateRoomDescription: (payload) => http.post('/ai/generate-room-description', payload, { timeout: 30000 }),
 });
 
 export const createChatService = (http) => ({
   sendMessage: (messages) => http.post('/chat', { messages }),
+  async sendMessageStream(messages, { onToken, signal } = {}) {
+    const baseURL = String(http?.defaults?.baseURL || import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('accessToken') : null;
+
+    const response = await fetch(`${baseURL}/chat/stream`, {
+      method: 'POST',
+      credentials: 'include',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ messages }),
+    });
+
+    if (!response.ok) {
+      let msg = 'Không thể kết nối trợ lý AI.';
+      try {
+        const errBody = await response.json();
+        if (errBody?.message) msg = errBody.message;
+      } catch {
+        // ignore
+      }
+      const err = new Error(msg);
+      err.status = response.status;
+      throw err;
+    }
+
+    return consumeSseStream(response, { onToken });
+  },
   executeAction: (payload) => http.post('/chat/execute', payload),
 });
 
