@@ -1,15 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Table, Select, InputNumber, Input, Checkbox, Button, Space, message, Modal, Tag, Alert, Card, Tooltip, DatePicker } from 'antd';
 import dayjs from 'dayjs';
-import { Calculator, Save, Camera, ArrowRight, AlertTriangle, Send } from 'lucide-react';
+import { Calculator, Save, Camera, ArrowRight, AlertTriangle, Send, Mic, Square } from 'lucide-react';
 import buildingService from '../../services/buildingService';
 import invoiceService from '../../services/invoiceService';
 import aiService from '../../services/aiService';
 import PageHeader from '../../components/admin/PageHeader';
 import LiveScannerModal from '../../components/LiveScannerModal';
+import useVoiceRecorder from '../../hooks/useVoiceRecorder';
 import { computeMeterUsage, buildMeterSyncPayload } from '../../utils/contracts';
 import { getLatestReading as getLatestReadingUtil, computeUsageAnomaly } from '../../utils/utilityAnomaly';
+import { parseVoiceMeterTranscript } from '../../utils/voiceMeterParser';
 
 const MeterCell = ({
   room,
@@ -114,6 +116,21 @@ const UtilityManagement = () => {
   const [scanningStates, setScanningStates] = useState({});
   const [scannerTarget, setScannerTarget] = useState(null);
 
+  // Nhập chỉ số bằng giọng nói (điền nháp vào bảng để kiểm tra lại)
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceTranscribing, setVoiceTranscribing] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceFeedback, setVoiceFeedback] = useState(null);
+  const [voiceFilledRoomIds, setVoiceFilledRoomIds] = useState(() => new Set());
+  const speechRef = useRef(null);
+  const latestTranscriptRef = useRef('');
+  const {
+    recording: audioRecording,
+    supported: audioRecorderSupported,
+    startRecording,
+    stopRecording,
+  } = useVoiceRecorder();
+
   // Kỳ chốt số do chủ nhà chọn. Mặc định: ngày 1-5 là chốt cho tháng trước, sau đó là tháng hiện tại.
   const [periodDate, setPeriodDate] = useState(() =>
     (dayjs().date() <= 5 ? dayjs().subtract(1, 'month') : dayjs()).startOf('month'));
@@ -193,6 +210,12 @@ const UtilityManagement = () => {
         [field]: value
       }
     }));
+    setVoiceFilledRoomIds((prev) => {
+      if (!prev.has(roomId)) return prev;
+      const next = new Set(prev);
+      next.delete(roomId);
+      return next;
+    });
   };
 
   const handleMeterUpload = async (roomId, type, file, opts = {}) => {
@@ -401,6 +424,155 @@ const UtilityManagement = () => {
   // Danh sách phòng đang thuê của tòa nhà được chọn
   const filteredRooms = rooms.filter(r => r.buildingId === selectedBuildingId && r.status === 'occupied');
 
+  const isVoiceActive = voiceListening || audioRecording;
+
+  const applyVoiceTranscript = useCallback(
+    (rawText) => {
+      const text = String(rawText || '').trim();
+      if (!text) {
+        setVoiceFeedback({
+          type: 'warning',
+          message: 'Chưa nghe rõ nội dung. Vui lòng thử đọc lại, ví dụ: "Phòng 101 điện 1520 nước 84".',
+          transcript: '',
+        });
+        return;
+      }
+
+      const closedIds = new Set(filteredRooms.filter(isClosed).map((r) => r.id));
+      const { updates, skippedClosed, unmatchedRooms } = parseVoiceMeterTranscript(
+        text,
+        filteredRooms,
+        closedIds
+      );
+
+      if (updates.length > 0) {
+        setReadingsInput((prev) => {
+          const next = { ...prev };
+          for (const item of updates) {
+            next[item.roomId] = {
+              ...next[item.roomId],
+              ...(item.electricity !== undefined ? { electricity: item.electricity } : {}),
+              ...(item.water !== undefined ? { water: item.water } : {}),
+            };
+          }
+          return next;
+        });
+        setVoiceFilledRoomIds((prev) => {
+          const next = new Set(prev);
+          updates.forEach((u) => next.add(u.roomId));
+          return next;
+        });
+      }
+
+      const notes = [];
+      if (skippedClosed.length > 0) {
+        notes.push(`Bỏ qua phòng đã chốt kỳ này: ${skippedClosed.join(', ')}`);
+      }
+      if (unmatchedRooms.length > 0) {
+        notes.push(`Không tìm thấy phòng: ${unmatchedRooms.join(', ')}`);
+      }
+
+      if (updates.length > 0) {
+        const filledLabels = updates.map((u) => `P.${u.roomNumber}`).join(', ');
+        setVoiceFeedback({
+          type: notes.length > 0 ? 'warning' : 'success',
+          message: `Đã điền nháp ${filledLabels}. Vui lòng kiểm tra lại chỉ số trước khi bấm chốt / xuất hóa đơn.`,
+          detail: notes.join(' · '),
+          transcript: text,
+        });
+      } else {
+        setVoiceFeedback({
+          type: 'warning',
+          message: 'Không nhận diện được phòng và chỉ số hợp lệ. Hãy đọc theo mẫu: "Phòng 101 điện 1520 nước 84".',
+          detail: notes.join(' · '),
+          transcript: text,
+        });
+      }
+    },
+    [filteredRooms, currentMonth, currentYear]
+  );
+
+  const handleToggleVoice = async () => {
+    const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (voiceListening) {
+      speechRef.current?.stop();
+      setVoiceListening(false);
+      return;
+    }
+
+    if (audioRecording) {
+      setVoiceTranscribing(true);
+      try {
+        const blob = await stopRecording();
+        if (blob) {
+          const fd = new FormData();
+          fd.append('audio', blob, 'meter-voice.webm');
+          const res = await aiService.transcribeAudio(fd);
+          const text = res?.text || res?.transcript || '';
+          setVoiceTranscript(text);
+          applyVoiceTranscript(text);
+        }
+      } catch (err) {
+        message.error(err?.response?.data?.message || 'Không thể chuyển giọng nói thành chữ lúc này.');
+      } finally {
+        setVoiceTranscribing(false);
+      }
+      return;
+    }
+
+    if (SpeechRec) {
+      setVoiceFeedback(null);
+      setVoiceTranscript('');
+      latestTranscriptRef.current = '';
+      const recognition = new SpeechRec();
+      recognition.lang = 'vi-VN';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        let combined = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          combined += event.results[i][0]?.transcript || '';
+          if (i < event.results.length - 1) combined += ' ';
+        }
+        const trimmed = combined.trim();
+        latestTranscriptRef.current = trimmed;
+        setVoiceTranscript(trimmed);
+      };
+
+      recognition.onerror = (event) => {
+        setVoiceListening(false);
+        if (event?.error === 'not-allowed') {
+          message.error('Vui lòng cấp quyền micro để sử dụng nhập số bằng giọng nói.');
+        } else if (event?.error !== 'aborted') {
+          message.error('Không thể nhận diện giọng nói lúc này.');
+        }
+      };
+
+      recognition.onend = () => {
+        setVoiceListening(false);
+        if (latestTranscriptRef.current) {
+          applyVoiceTranscript(latestTranscriptRef.current);
+        }
+      };
+
+      speechRef.current = recognition;
+      setVoiceListening(true);
+      recognition.start();
+      return;
+    }
+
+    if (audioRecorderSupported) {
+      setVoiceFeedback(null);
+      setVoiceTranscript('');
+      await startRecording();
+      return;
+    }
+
+    message.warning('Trình duyệt hiện tại chưa hỗ trợ nhập giọng nói.');
+  };
+
   const columns = [
     {
       title: 'Phòng & Khách',
@@ -408,9 +580,13 @@ const UtilityManagement = () => {
       width: 140,
       render: (_, record) => {
         const contract = record.contracts?.[0];
+        const isVoiceFilled = voiceFilledRoomIds.has(record.id);
         return (
           <div>
-            <div style={{ fontWeight: 600, color: '#0F172A' }}>Phòng {record.roomNumber}</div>
+            <div style={{ fontWeight: 600, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>Phòng {record.roomNumber}</span>
+              {isVoiceFilled && <Tag color="cyan" style={{ margin: 0, fontSize: 11 }}>Giọng nói</Tag>}
+            </div>
             <div style={{ fontSize: 12, color: '#0F766E' }}>{contract?.tenant ? contract.tenant.name : '—'}</div>
           </div>
         );
@@ -500,6 +676,8 @@ const UtilityManagement = () => {
                 if (!d) return;
                 setPeriodDate(d.startOf('month'));
                 setReadingsInput({});
+                setVoiceFilledRoomIds(new Set());
+                setVoiceFeedback(null);
               }}
             />
             <Select
@@ -510,10 +688,23 @@ const UtilityManagement = () => {
               onChange={(val) => {
                 setSelectedBuildingId(val);
                 setReadingsInput({});
+                setVoiceFilledRoomIds(new Set());
+                setVoiceFeedback(null);
               }}
               placeholder="Chọn tòa nhà"
               options={buildings.map(b => ({ value: b.id, label: b.name }))}
             />
+            <Button
+              data-testid="btn-voice-meter"
+              danger={isVoiceActive}
+              type={isVoiceActive ? 'primary' : 'default'}
+              icon={isVoiceActive ? <Square size={16} /> : <Mic size={16} />}
+              loading={voiceTranscribing}
+              disabled={!selectedBuildingId || filteredRooms.length === 0}
+              onClick={handleToggleVoice}
+            >
+              {isVoiceActive ? 'Dừng đọc' : voiceTranscribing ? 'Đang xử lý...' : 'Đọc số điện nước'}
+            </Button>
             <Button
               type="primary"
               icon={<Save size={16} />}
@@ -556,6 +747,36 @@ const UtilityManagement = () => {
         }
       />
 
+      {(isVoiceActive || voiceTranscribing || voiceFeedback) && (
+        <Alert
+          data-testid="voice-meter-banner"
+          style={{ marginBottom: 12 }}
+          showIcon
+          closable={!isVoiceActive && !voiceTranscribing}
+          onClose={() => setVoiceFeedback(null)}
+          type={isVoiceActive || voiceTranscribing ? 'info' : voiceFeedback?.type || 'info'}
+          message={
+            isVoiceActive
+              ? 'Đang nghe... Hãy đọc: "Phòng 101 điện 1520 nước 84, phòng 102 điện 2310 nước 105", bấm "Dừng đọc" khi xong.'
+              : voiceTranscribing
+                ? 'Đang chuyển giọng nói thành chữ...'
+                : voiceFeedback?.message
+          }
+          description={
+            <>
+              {(isVoiceActive ? voiceTranscript : voiceFeedback?.transcript) && (
+                <div style={{ fontSize: 12, color: '#334155' }}>
+                  Nội dung nghe được: <em>&ldquo;{isVoiceActive ? voiceTranscript : voiceFeedback?.transcript}&rdquo;</em>
+                </div>
+              )}
+              {!isVoiceActive && voiceFeedback?.detail && (
+                <div style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>{voiceFeedback.detail}</div>
+              )}
+            </>
+          }
+        />
+      )}
+
       <Card styles={{ body: { padding: filteredRooms.length > 0 ? 0 : 24 } }}>
         {filteredRooms.length > 0 ? (
           <Table
@@ -565,6 +786,11 @@ const UtilityManagement = () => {
             loading={loading}
             pagination={false}
             scroll={{ x: 800 }}
+            onRow={(record) =>
+              voiceFilledRoomIds.has(record.id)
+                ? { style: { backgroundColor: '#F0FDFA' } }
+                : {}
+            }
           />
         ) : (
           <Alert

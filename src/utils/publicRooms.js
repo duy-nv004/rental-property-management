@@ -217,6 +217,7 @@ export const filterAndSortPublicRooms = (rooms = [], filters = {}) => {
     minPrice,
     maxPrice,
     minArea,
+    maxArea,
     capacity,
     amenities,
     userLat,
@@ -299,6 +300,9 @@ export const filterAndSortPublicRooms = (rooms = [], filters = {}) => {
         return false;
       }
       if (minArea !== undefined && minArea !== null && minArea !== '' && room.area < Number(minArea)) {
+        return false;
+      }
+      if (maxArea !== undefined && maxArea !== null && maxArea !== '' && room.area > Number(maxArea)) {
         return false;
       }
       if (capacity !== undefined && capacity !== null && capacity !== '' && room.capacity < Number(capacity)) {

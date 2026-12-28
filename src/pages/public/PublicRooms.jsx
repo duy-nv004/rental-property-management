@@ -1,28 +1,24 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Empty, Spin, Tag, Popover, Badge, Pagination, Result, message } from 'antd';
+import { Button, Input, Select, Cascader, Empty, Spin, Pagination, Result, message } from 'antd';
 import {
   Building2,
   MapPin,
-  Navigation,
   Search,
   Maximize2,
   Users,
-  SlidersHorizontal,
   RotateCcw,
   LogIn,
   UserPlus,
   LayoutDashboard,
   ArrowRight,
   LogOut,
-  Sparkles,
 } from 'lucide-react';
 import publicService from '../../services/publicService';
 import axiosInstance from '../../utils/axios';
 import { performLogout } from '../../utils/authSession';
 import {
   ROOM_AMENITY_OPTIONS,
-  DEFAULT_GEO_FALLBACK,
   DEFAULT_VN_LOCATIONS,
   normalizeText,
   canonicalCityName,
@@ -46,35 +42,82 @@ export const ROOM_PLACEHOLDER_SVG =
     </svg>`
   );
 
-const vnFilterOption = (input, option) =>
-  normalizeText(option?.label ?? '').includes(normalizeText(input));
+const PRICE_RANGE_MAP = {
+  under_3: { minPrice: undefined, maxPrice: '3000000' },
+  '3_5': { minPrice: '3000000', maxPrice: '5000000' },
+  '5_8': { minPrice: '5000000', maxPrice: '8000000' },
+  '8_12': { minPrice: '8000000', maxPrice: '12000000' },
+  over_12: { minPrice: '12000000', maxPrice: undefined },
+};
+
+const AREA_RANGE_MAP = {
+  under_20: { minArea: undefined, maxArea: '20' },
+  '20_30': { minArea: '20', maxArea: '30' },
+  over_30: { minArea: '30', maxArea: undefined },
+};
+
+const inferPriceRangeKey = (minPrice, maxPrice) => {
+  const min = minPrice ? Number(minPrice) : null;
+  const max = maxPrice ? Number(maxPrice) : null;
+  if (!min && max === 3000000) return 'under_3';
+  if (min === 3000000 && max === 5000000) return '3_5';
+  if (min === 5000000 && max === 8000000) return '5_8';
+  if (min === 8000000 && max === 12000000) return '8_12';
+  if (min === 12000000 && !max) return 'over_12';
+  if (!min && max && max <= 3000000) return 'under_3';
+  if (!min && max && max <= 5000000) return '3_5';
+  if (!min && max && max <= 8000000) return '5_8';
+  if (!min && max && max <= 12000000) return '8_12';
+  return undefined;
+};
+
+const inferAreaRangeKey = (minArea, maxArea) => {
+  const min = minArea ? Number(minArea) : null;
+  const max = maxArea ? Number(maxArea) : null;
+  if (!min && max === 20) return 'under_20';
+  if (min === 20 && max === 30) return '20_30';
+  if (min && min >= 30 && !max) return 'over_30';
+  if (min && min >= 20 && !max) return '20_30';
+  return undefined;
+};
+
+const NEAR_ME_QUERY_RE = /vị\s*trí\s*(của\s*tôi|hiện\s*tại)|gần\s*(đây|tôi)|quanh\s*(đây|tôi)/i;
+
+const getBrowserCoordsIfNeeded = (query) =>
+  new Promise((resolve) => {
+    if (!NEAR_ME_QUERY_RE.test(String(query || '')) || !navigator?.geolocation) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: 3500, maximumAge: 60000 }
+    );
+  });
 
 const PublicRooms = () => {
   const navigate = useNavigate();
   const [rooms, setRooms] = useState([]);
   const [locations, setLocations] = useState(DEFAULT_VN_LOCATIONS);
   const [loading, setLoading] = useState(true);
-  const [geoLoading, setGeoLoading] = useState(false);
+  const [searching, setSearching] = useState(false);
 
   // Bộ lọc tìm kiếm & vị trí
   const [city, setCity] = useState(undefined);
   const [district, setDistrict] = useState(undefined);
   const [ward, setWard] = useState(undefined);
+  const [searchInput, setSearchInput] = useState('');
   const [searchText, setSearchText] = useState('');
-  const [maxPrice, setMaxPrice] = useState(undefined);
-  const [minArea, setMinArea] = useState(undefined);
+  const [priceRange, setPriceRange] = useState(undefined);
+  const [areaRange, setAreaRange] = useState(undefined);
   const [capacity, setCapacity] = useState(undefined);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [sort, setSort] = useState('newest');
-  const [geoCoords, setGeoCoords] = useState(null); // { lat, lng, label }
-  const [radiusKm, setRadiusKm] = useState('5');
-  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [geoContext, setGeoContext] = useState(null);
   const [page, setPage] = useState(1);
   const [totalRooms, setTotalRooms] = useState(0);
   const [fetchError, setFetchError] = useState(null);
-  const [aiQuery, setAiQuery] = useState('');
-  const [aiSearching, setAiSearching] = useState(false);
-  const [aiExplanation, setAiExplanation] = useState('');
   const pageSize = 24;
 
   const accessToken = localStorage.getItem('accessToken');
@@ -90,6 +133,16 @@ const PublicRooms = () => {
       : role === 'admin'
         ? '/admin/dashboard'
         : '/tenant/dashboard';
+
+  const activePriceBounds = useMemo(
+    () => (priceRange ? PRICE_RANGE_MAP[priceRange] || {} : {}),
+    [priceRange]
+  );
+
+  const activeAreaBounds = useMemo(
+    () => (areaRange ? AREA_RANGE_MAP[areaRange] || {} : {}),
+    [areaRange]
+  );
 
   const fetchLocations = useCallback(async () => {
     try {
@@ -111,14 +164,17 @@ const PublicRooms = () => {
       if (district) params.district = district;
       if (ward) params.ward = ward;
       if (searchText.trim()) params.search = searchText.trim();
-      if (maxPrice) params.maxPrice = maxPrice;
-      if (minArea) params.minArea = minArea;
+      if (activePriceBounds.minPrice) params.minPrice = activePriceBounds.minPrice;
+      if (activePriceBounds.maxPrice) params.maxPrice = activePriceBounds.maxPrice;
+      if (activeAreaBounds.minArea) params.minArea = activeAreaBounds.minArea;
+      if (activeAreaBounds.maxArea) params.maxArea = activeAreaBounds.maxArea;
       if (capacity) params.capacity = capacity;
       if (selectedAmenities.length > 0) params.amenity = selectedAmenities.join(',');
-      if (geoCoords) {
-        params.lat = geoCoords.lat;
-        params.lng = geoCoords.lng;
-        if (radiusKm && radiusKm !== 'all') params.radiusKm = radiusKm;
+      if (geoContext) {
+        params.lat = geoContext.lat;
+        params.lng = geoContext.lng;
+        if (geoContext.radiusKm) params.radiusKm = geoContext.radiusKm;
+        params.sort = 'nearest';
       }
 
       const res = await publicService.getRooms(params);
@@ -126,7 +182,6 @@ const PublicRooms = () => {
       setRooms(fetched);
       setTotalRooms(Number(res?.total ?? fetched.length));
 
-      // Hợp nhất địa điểm suy luận từ danh sách phòng vào danh mục khu vực
       const fromRooms = extractLocationOptions(fetched);
       if (fromRooms.cities.length > 0) {
         setLocations((prev) => mergeLocationOptions(DEFAULT_VN_LOCATIONS, prev, fromRooms));
@@ -138,11 +193,11 @@ const PublicRooms = () => {
     } finally {
       setLoading(false);
     }
-  }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm, page]);
+  }, [city, district, ward, searchText, activePriceBounds, activeAreaBounds, capacity, selectedAmenities, geoContext, sort, page]);
 
   useEffect(() => {
     setPage(1);
-  }, [city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, sort, geoCoords, radiusKm]);
+  }, [city, district, ward, searchText, priceRange, areaRange, capacity, selectedAmenities, geoContext, sort]);
 
   useEffect(() => {
     fetchLocations();
@@ -155,54 +210,57 @@ const PublicRooms = () => {
     return () => clearTimeout(timer);
   }, [fetchRooms]);
 
-  const districtOptions = useMemo(() => {
-    const sortVi = (arr) => arr.sort((a, b) => a.localeCompare(b, 'vi'));
-    if (city) {
-      if (locations.districtsByCity?.[city]) {
-        return locations.districtsByCity[city];
-      }
-      const cityCanon = canonicalCityName(city);
-      const matched = Object.entries(locations.districtsByCity || {})
-        .filter(([c]) => canonicalCityName(c) === cityCanon)
-        .flatMap(([, ds]) => ds);
-      return sortVi(Array.from(new Set(matched)));
-    }
-    const all = Object.values(locations.districtsByCity || {}).flat();
-    return sortVi(Array.from(new Set(all)));
-  }, [city, locations]);
+  // Xây dựng cây khu vực phân cấp: Tỉnh/Thành phố -> Quận/Huyện -> Phường/Xã
+  const areaCascaderOptions = useMemo(() => {
+    const sortVi = (arr) => [...arr].sort((a, b) => a.localeCompare(b, 'vi'));
+    const districtsByCity = locations.districtsByCity || {};
+    const wardsByDistrict = locations.wardsByDistrict || {};
 
-  const wardOptions = useMemo(() => {
-    const sortVi = (arr) => arr.sort((a, b) => a.localeCompare(b, 'vi'));
-    const wardsMap = locations.wardsByDistrict || {};
-    if (city && district) {
-      const directKey = `${city}|${district}`;
-      if (wardsMap[directKey]?.length) {
-        return wardsMap[directKey];
-      }
-      const cityCanon = canonicalCityName(city);
-      const matched = Object.entries(wardsMap)
-        .filter(([k]) => {
-          const [kCity, kDist] = k.split('|');
-          return canonicalCityName(kCity) === cityCanon && kDist === district;
-        })
-        .flatMap(([, list]) => list);
-      return sortVi(Array.from(new Set(matched)));
-    }
-    if (district) {
-      const matched = Object.entries(wardsMap)
-        .filter(([k]) => k.endsWith(`|${district}`))
-        .flatMap(([, list]) => list);
-      return sortVi(Array.from(new Set(matched)));
-    }
-    if (city) {
-      const cityCanon = canonicalCityName(city);
-      const matched = Object.entries(wardsMap)
-        .filter(([k]) => canonicalCityName(k.split('|')[0]) === cityCanon)
-        .flatMap(([, list]) => list);
-      return sortVi(Array.from(new Set(matched)));
-    }
-    return sortVi(Array.from(new Set(Object.values(wardsMap).flat())));
-  }, [city, district, locations]);
+    return (locations.cities || []).map((c) => {
+      const cityCanon = canonicalCityName(c);
+      const directDistricts = districtsByCity[c] || [];
+      const aliasDistricts = Object.entries(districtsByCity)
+        .filter(([k]) => canonicalCityName(k) === cityCanon)
+        .flatMap(([, ds]) => ds);
+      const mergedDistricts = sortVi(Array.from(new Set([...directDistricts, ...aliasDistricts])));
+
+      return {
+        label: c,
+        value: c,
+        children: mergedDistricts.map((d) => {
+          const directWards = wardsByDistrict[`${c}|${d}`] || [];
+          const aliasWards = Object.entries(wardsByDistrict)
+            .filter(([k]) => {
+              const [kCity, kDist] = k.split('|');
+              return canonicalCityName(kCity) === cityCanon && kDist === d;
+            })
+            .flatMap(([, ws]) => ws);
+          const mergedWards = sortVi(Array.from(new Set([...directWards, ...aliasWards])));
+
+          return {
+            label: d,
+            value: d,
+            ...(mergedWards.length > 0
+              ? {
+                  children: mergedWards.map((w) => ({
+                    label: w,
+                    value: w,
+                  })),
+                }
+              : {}),
+          };
+        }),
+      };
+    });
+  }, [locations]);
+
+  const areaCascaderValue = useMemo(() => {
+    if (!city) return undefined;
+    const arr = [city];
+    if (district) arr.push(district);
+    if (district && ward) arr.push(ward);
+    return arr;
+  }, [city, district, ward]);
 
   const displayedRooms = useMemo(
     () =>
@@ -211,98 +269,76 @@ const PublicRooms = () => {
         district,
         ward,
         search: searchText,
-        maxPrice,
-        minArea,
+        minPrice: activePriceBounds.minPrice,
+        maxPrice: activePriceBounds.maxPrice,
+        minArea: activeAreaBounds.minArea,
+        maxArea: activeAreaBounds.maxArea,
         capacity,
         amenities: selectedAmenities,
-        userLat: geoCoords?.lat,
-        userLng: geoCoords?.lng,
-        radiusKm: geoCoords && radiusKm !== 'all' ? radiusKm : undefined,
-        sort,
+        userLat: geoContext?.lat,
+        userLng: geoContext?.lng,
+        radiusKm: geoContext?.radiusKm,
+        sort: geoContext ? 'nearest' : sort,
       }),
-    [rooms, city, district, ward, searchText, maxPrice, minArea, capacity, selectedAmenities, geoCoords, radiusKm, sort]
+    [rooms, city, district, ward, searchText, activePriceBounds, activeAreaBounds, capacity, selectedAmenities, geoContext, sort]
   );
-
-  const handleFindNearMe = () => {
-    setGeoLoading(true);
-    const applyCoords = (lat, lng, label) => {
-      setGeoCoords({ lat, lng, label });
-      setSort('nearest');
-      setGeoLoading(false);
-    };
-
-    if (!navigator?.geolocation) {
-      message.info(`Trình duyệt không hỗ trợ GPS, sử dụng vị trí mặc định (${DEFAULT_GEO_FALLBACK.label}).`);
-      applyCoords(DEFAULT_GEO_FALLBACK.lat, DEFAULT_GEO_FALLBACK.lng, DEFAULT_GEO_FALLBACK.label);
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        applyCoords(pos.coords.latitude, pos.coords.longitude, 'Vị trí hiện tại của bạn');
-        message.success('Đã xác định vị trí của bạn để tìm phòng lân cận.');
-      },
-      () => {
-        message.info(`Chưa lấy được GPS thiết bị, hiển thị phòng gần ${DEFAULT_GEO_FALLBACK.label}.`);
-        applyCoords(DEFAULT_GEO_FALLBACK.lat, DEFAULT_GEO_FALLBACK.lng, DEFAULT_GEO_FALLBACK.label);
-      },
-      { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
-    );
-  };
-
-  const toggleAmenity = (amenity) => {
-    setSelectedAmenities((prev) =>
-      prev.includes(amenity) ? prev.filter((item) => item !== amenity) : [...prev, amenity]
-    );
-  };
 
   const handleResetFilters = () => {
     setCity(undefined);
     setDistrict(undefined);
     setWard(undefined);
+    setSearchInput('');
     setSearchText('');
-    setMaxPrice(undefined);
-    setMinArea(undefined);
+    setPriceRange(undefined);
+    setAreaRange(undefined);
     setCapacity(undefined);
     setSelectedAmenities([]);
-    setGeoCoords(null);
-    setRadiusKm('5');
+    setGeoContext(null);
     setSort('newest');
-    setAiQuery('');
-    setAiExplanation('');
   };
 
-  const handleAiSearch = async (e) => {
+  const handleUnifiedSearch = async (e) => {
     if (e) e.preventDefault();
-    const q = aiQuery.trim();
+    const q = searchInput.trim();
     if (!q) {
-      message.warning('Vui lòng nhập mô tả phòng bạn muốn tìm.');
+      setSearchText('');
+      setGeoContext(null);
       return;
     }
-    setAiSearching(true);
+
+    setSearching(true);
     setFetchError(null);
     try {
-      const res = await publicService.aiSearchRooms({ query: q, page: 1, limit: pageSize });
+      const coords = await getBrowserCoordsIfNeeded(q);
+      const res = await publicService.aiSearchRooms({
+        query: q,
+        page: 1,
+        limit: pageSize,
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      });
       const f = res?.appliedFilters || {};
       setCity(f.city || undefined);
       setDistrict(f.district || undefined);
       setWard(f.ward || undefined);
-      setMaxPrice(f.maxPrice ? String(f.maxPrice) : undefined);
-      setMinArea(f.minArea ? String(f.minArea) : undefined);
+      setPriceRange(inferPriceRangeKey(f.minPrice, f.maxPrice));
+      setAreaRange(inferAreaRangeKey(f.minArea, f.maxArea));
       setCapacity(f.capacity ? String(f.capacity) : undefined);
       setSelectedAmenities(Array.isArray(f.amenities) ? f.amenities : []);
       setSearchText(f.search || '');
-      setSort(f.sort || 'newest');
+      setGeoContext(res?.geoContext || null);
+      setSort(f.sort && f.sort !== 'nearest' ? f.sort : 'newest');
       setPage(1);
-      setAiExplanation(res?.explanation || 'Đã lọc phòng theo yêu cầu của bạn.');
       if (Array.isArray(res?.data)) {
         setRooms(res.data);
         setTotalRooms(res.pagination?.total ?? res.data.length);
       }
-    } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể tìm kiếm bằng AI lúc này.');
+    } catch {
+      // Fallback âm thầm sang tìm kiếm từ khóa thông thường
+      setGeoContext(null);
+      setSearchText(q);
+      setPage(1);
     } finally {
-      setAiSearching(false);
+      setSearching(false);
     }
   };
 
@@ -310,198 +346,14 @@ const PublicRooms = () => {
     city ||
       district ||
       ward ||
+      searchInput.trim() ||
       searchText ||
-      maxPrice ||
-      minArea ||
+      priceRange ||
+      areaRange ||
       capacity ||
       selectedAmenities.length ||
-      geoCoords ||
+      geoContext ||
       sort !== 'newest'
-  );
-
-  const advancedFilterCount = [
-    Boolean(ward),
-    Boolean(maxPrice),
-    Boolean(minArea),
-    Boolean(capacity),
-    selectedAmenities.length > 0,
-    sort !== 'newest' && !(geoCoords && sort === 'nearest'),
-  ].filter(Boolean).length;
-
-  const filterPopoverContent = (
-    <div className="public-filter-popover" data-testid="advanced-filter-popover">
-      <div className="public-filter-popover-grid">
-        <div>
-          <label className="public-field-label" htmlFor="filter-ward">
-            Phường / Xã
-          </label>
-          <Select
-            id="filter-ward"
-            aria-label="Phường / Xã"
-            size="large"
-            style={{ width: '100%' }}
-            placeholder="Tất cả Phường/Xã"
-            allowClear
-            showSearch
-            virtual={wardOptions.length > 80}
-            filterOption={vnFilterOption}
-            getPopupContainer={(trigger) => trigger.parentElement}
-            notFoundContent="Chưa có dữ liệu Phường/Xã phù hợp"
-            value={ward}
-            onChange={(val) => setWard(val)}
-            options={wardOptions.map((w) => ({ label: w, value: w }))}
-          />
-        </div>
-
-        <div>
-          <label className="public-field-label" htmlFor="filter-price">
-            Mức giá tối đa
-          </label>
-          <Select
-            id="filter-price"
-            aria-label="Mức giá tối đa"
-            size="large"
-            style={{ width: '100%' }}
-            allowClear
-            placeholder="Mọi mức giá"
-            getPopupContainer={(trigger) => trigger.parentElement}
-            value={maxPrice}
-            onChange={setMaxPrice}
-            options={[
-              { label: 'Dưới 3 triệu/tháng', value: '3000000' },
-              { label: 'Dưới 5 triệu/tháng', value: '5000000' },
-              { label: 'Dưới 8 triệu/tháng', value: '8000000' },
-              { label: 'Dưới 12 triệu/tháng', value: '12000000' },
-            ]}
-          />
-        </div>
-
-        <div>
-          <label className="public-field-label" htmlFor="filter-area">
-            Diện tích tối thiểu
-          </label>
-          <Select
-            id="filter-area"
-            aria-label="Diện tích tối thiểu"
-            size="large"
-            style={{ width: '100%' }}
-            allowClear
-            placeholder="Mọi diện tích"
-            getPopupContainer={(trigger) => trigger.parentElement}
-            value={minArea}
-            onChange={setMinArea}
-            options={[
-              { label: 'Từ 15 m²', value: '15' },
-              { label: 'Từ 20 m²', value: '20' },
-              { label: 'Từ 30 m²', value: '30' },
-            ]}
-          />
-        </div>
-
-        <div>
-          <label className="public-field-label" htmlFor="filter-capacity">
-            Sức chứa
-          </label>
-          <Select
-            id="filter-capacity"
-            aria-label="Sức chứa"
-            size="large"
-            style={{ width: '100%' }}
-            allowClear
-            placeholder="Mọi sức chứa"
-            getPopupContainer={(trigger) => trigger.parentElement}
-            value={capacity}
-            onChange={setCapacity}
-            options={[
-              { label: 'Từ 1 người', value: '1' },
-              { label: 'Từ 2 người', value: '2' },
-              { label: 'Từ 3 người trở lên', value: '3' },
-            ]}
-          />
-        </div>
-
-        <div>
-          <label className="public-field-label" htmlFor="filter-sort">
-            Sắp xếp theo
-          </label>
-          <Select
-            id="filter-sort"
-            aria-label="Sắp xếp theo"
-            size="large"
-            style={{ width: '100%' }}
-            getPopupContainer={(trigger) => trigger.parentElement}
-            value={sort}
-            onChange={setSort}
-            options={[
-              { label: 'Phòng mới đăng', value: 'newest' },
-              { label: 'Gần vị trí của tôi', value: 'nearest', disabled: !geoCoords },
-              { label: 'Giá thấp đến cao', value: 'price_asc' },
-              { label: 'Giá cao đến thấp', value: 'price_desc' },
-            ]}
-          />
-        </div>
-
-        {geoCoords && (
-          <div>
-            <label className="public-field-label" htmlFor="filter-radius">
-              Bán kính GPS
-            </label>
-            <Select
-              id="filter-radius"
-              aria-label="Bán kính tìm kiếm"
-              size="large"
-              style={{ width: '100%' }}
-              getPopupContainer={(trigger) => trigger.parentElement}
-              value={radiusKm}
-              onChange={setRadiusKm}
-              options={[
-                { label: 'Bán kính 2 km', value: '2' },
-                { label: 'Bán kính 5 km', value: '5' },
-                { label: 'Bán kính 10 km', value: '10' },
-                { label: 'Mọi khoảng cách', value: 'all' },
-              ]}
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="public-filter-popover-section">
-        <span className="public-field-label">Tiện ích phòng</span>
-        <div className="public-amenity-pills" role="group" aria-label="Lọc theo tiện ích phòng">
-          {ROOM_AMENITY_OPTIONS.map((amenity) => {
-            const active = selectedAmenities.includes(amenity);
-            return (
-              <button
-                key={amenity}
-                type="button"
-                aria-pressed={active}
-                className={`public-amenity-chip${active ? ' is-active' : ''}`}
-                onClick={() => toggleAmenity(amenity)}
-              >
-                {amenity}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="public-filter-popover-footer">
-        {hasActiveFilters && (
-          <Button
-            icon={<RotateCcw size={14} aria-hidden="true" />}
-            onClick={() => {
-              handleResetFilters();
-              setFilterPopoverOpen(false);
-            }}
-          >
-            Đặt lại bộ lọc
-          </Button>
-        )}
-        <Button type="primary" onClick={() => setFilterPopoverOpen(false)}>
-          Áp dụng
-        </Button>
-      </div>
-    </div>
   );
 
   return (
@@ -561,197 +413,149 @@ const PublicRooms = () => {
         <div className="public-container">
           <div className="public-hero-compact-head">
             <h1 className="public-hero-title">Tìm phòng trọ &amp; căn hộ phù hợp</h1>
-            <p className="public-hero-subtitle">
-              Giá điện nước niêm yết · Lọc theo khu vực hoặc GPS · Đặt cọc giữ phòng &amp; ký hợp đồng online
-            </p>
           </div>
 
           <div className="public-search-panel">
-            <form
-              onSubmit={handleAiSearch}
-              style={{
-                display: 'flex',
-                gap: 8,
-                marginBottom: 12,
-                paddingBottom: 12,
-                borderBottom: '1px solid #E2E8F0',
-                flexWrap: 'wrap',
-              }}
-            >
+            <form onSubmit={handleUnifiedSearch} className="public-search-row">
               <Input
-                data-testid="ai-search-input"
-                aria-label="Tìm phòng bằng ngôn ngữ tự nhiên với AI"
+                id="filter-keyword"
+                data-testid="unified-search-input"
+                aria-label="Tìm theo tên đường, tòa nhà hoặc mô tả nhu cầu"
                 size="large"
                 allowClear
                 style={{ flex: '1 1 280px' }}
-                prefix={<Sparkles size={16} color="#0F766E" aria-hidden="true" />}
-                placeholder='Hỏi AI: "Tìm phòng dưới 3.5 triệu ở Cầu Giấy, 2 người, có điều hòa"...'
-                value={aiQuery}
-                onChange={(e) => setAiQuery(e.target.value)}
+                prefix={<Search size={16} color="#64748b" aria-hidden="true" />}
+                placeholder="Tìm tên đường, tòa nhà hoặc mô tả nhu cầu (VD: phòng Cầu Giấy dưới 4 triệu)..."
+                value={searchInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchInput(val);
+                  if (!val.trim()) {
+                    setSearchText('');
+                    setGeoContext(null);
+                  }
+                }}
               />
               <Button
                 type="primary"
                 htmlType="submit"
                 size="large"
-                loading={aiSearching}
-                data-testid="ai-search-submit"
+                loading={searching}
+                data-testid="unified-search-submit"
                 className="public-btn-touch"
-                icon={<Sparkles size={16} aria-hidden="true" />}
+                icon={<Search size={16} aria-hidden="true" />}
               >
-                Tìm bằng AI
+                Tìm kiếm
               </Button>
+              {hasActiveFilters && (
+                <Button
+                  data-testid="btn-reset-filters"
+                  size="large"
+                  className="public-btn-touch"
+                  icon={<RotateCcw size={15} aria-hidden="true" />}
+                  onClick={handleResetFilters}
+                >
+                  Đặt lại
+                </Button>
+              )}
             </form>
 
-            {aiExplanation && (
-              <div
-                role="status"
-                aria-live="polite"
-                data-testid="ai-search-explanation"
-                style={{
-                  marginBottom: 12,
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  background: '#F0FDFA',
-                  border: '1px solid #99F6E4',
-                  color: '#0F766E',
-                  fontSize: 13,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <Sparkles size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
-                <span>{aiExplanation}</span>
-              </div>
-            )}
-
-            <div className="public-search-grid">
-              <Select
-                id="filter-city"
-                aria-label="Tỉnh / Thành phố"
+            <div className="public-filters-grid">
+              <Cascader
+                id="filter-area-location"
+                data-testid="filter-area-location"
+                aria-label="Khu vực (Tỉnh / Thành phố, Quận / Huyện)"
                 size="large"
                 style={{ width: '100%' }}
-                placeholder="Tỉnh / Thành phố"
+                placeholder="Khu vực"
                 allowClear
-                showSearch
-                virtual={false}
-                filterOption={vnFilterOption}
-                notFoundContent="Không tìm thấy Tỉnh/Thành phù hợp"
-                value={city}
-                onChange={(val) => {
-                  setCity(val);
-                  setDistrict(undefined);
-                  setWard(undefined);
+                changeOnSelect
+                expandTrigger="click"
+                showSearch={{
+                  filter: (inputValue, path) =>
+                    path.some((option) =>
+                      normalizeText(option?.label ?? '').includes(normalizeText(inputValue))
+                    ),
                 }}
-                options={locations.cities.map((c) => ({ label: c, value: c }))}
+                notFoundContent="Không tìm thấy khu vực phù hợp"
+                options={areaCascaderOptions}
+                value={areaCascaderValue}
+                onChange={(val) => {
+                  const [nextCity, nextDistrict, nextWard] = val || [];
+                  setCity(nextCity || undefined);
+                  setDistrict(nextDistrict || undefined);
+                  setWard(nextWard || undefined);
+                }}
               />
 
               <Select
-                id="filter-district"
-                aria-label="Quận / Huyện"
+                id="filter-price-range"
+                data-testid="filter-price-range"
+                aria-label="Khoảng giá"
                 size="large"
                 style={{ width: '100%' }}
-                placeholder="Quận / Huyện"
                 allowClear
-                showSearch
-                virtual={districtOptions.length > 80}
-                filterOption={vnFilterOption}
-                notFoundContent="Không tìm thấy Quận/Huyện phù hợp"
-                value={district}
-                onChange={(val) => {
-                  setDistrict(val);
-                  setWard(undefined);
-                }}
-                options={districtOptions.map((d) => ({ label: d, value: d }))}
+                placeholder="Khoảng giá"
+                value={priceRange}
+                onChange={setPriceRange}
+                options={[
+                  { label: 'Dưới 3 triệu/tháng', value: 'under_3' },
+                  { label: '3 - 5 triệu/tháng', value: '3_5' },
+                  { label: '5 - 8 triệu/tháng', value: '5_8' },
+                  { label: '8 - 12 triệu/tháng', value: '8_12' },
+                  { label: 'Trên 12 triệu/tháng', value: 'over_12' },
+                ]}
               />
 
-              <Input
-                id="filter-keyword"
-                aria-label="Tìm theo đường, tên tòa nhà"
+              <Select
+                id="filter-capacity"
+                data-testid="filter-capacity"
+                aria-label="Sức chứa"
                 size="large"
+                style={{ width: '100%' }}
                 allowClear
-                prefix={<Search size={16} color="#64748b" aria-hidden="true" />}
-                placeholder="Tìm tên đường, khu vực, tòa nhà..."
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Sức chứa"
+                value={capacity}
+                onChange={setCapacity}
+                options={[
+                  { label: 'Từ 1 người', value: '1' },
+                  { label: 'Từ 2 người', value: '2' },
+                  { label: 'Từ 3 người trở lên', value: '3' },
+                ]}
               />
 
-              <div className="public-search-actions">
-                <Button
-                  data-testid="btn-near-me"
-                  type={geoCoords ? 'primary' : 'default'}
-                  className="public-btn-touch"
-                  loading={geoLoading}
-                  icon={<Navigation size={16} aria-hidden="true" />}
-                  onClick={handleFindNearMe}
-                >
-                  Tìm quanh vị trí của tôi
-                </Button>
+              <Select
+                id="filter-area-range"
+                data-testid="filter-area-range"
+                aria-label="Khoảng diện tích"
+                size="large"
+                style={{ width: '100%' }}
+                allowClear
+                placeholder="Khoảng diện tích"
+                value={areaRange}
+                onChange={setAreaRange}
+                options={[
+                  { label: 'Dưới 20 m²', value: 'under_20' },
+                  { label: '20 - 30 m²', value: '20_30' },
+                  { label: 'Trên 30 m²', value: 'over_30' },
+                ]}
+              />
 
-                <Popover
-                  trigger="click"
-                  placement="bottomRight"
-                  open={filterPopoverOpen}
-                  onOpenChange={setFilterPopoverOpen}
-                  content={filterPopoverContent}
-                >
-                  <Badge count={advancedFilterCount} size="small" offset={[-4, 4]}>
-                    <Button
-                      data-testid="btn-more-filters"
-                      aria-label="Bộ lọc nâng cao"
-                      aria-expanded={filterPopoverOpen}
-                      type={advancedFilterCount > 0 ? 'primary' : 'default'}
-                      className="public-btn-touch"
-                      icon={<SlidersHorizontal size={16} aria-hidden="true" />}
-                    >
-                      Bộ lọc
-                    </Button>
-                  </Badge>
-                </Popover>
-
-                {hasActiveFilters && (
-                  <Button
-                    className="public-btn-touch"
-                    icon={<RotateCcw size={15} aria-hidden="true" />}
-                    onClick={handleResetFilters}
-                  >
-                    Đặt lại bộ lọc
-                  </Button>
-                )}
-              </div>
+              <Select
+                id="filter-amenities"
+                data-testid="filter-amenities"
+                aria-label="Tiện ích phòng"
+                mode="multiple"
+                size="large"
+                style={{ width: '100%' }}
+                allowClear
+                maxTagCount="responsive"
+                placeholder="Tiện ích"
+                value={selectedAmenities}
+                onChange={setSelectedAmenities}
+                options={ROOM_AMENITY_OPTIONS.map((a) => ({ label: a, value: a }))}
+              />
             </div>
-
-            {geoCoords && (
-              <div className="public-geo-bar">
-                <div className="public-geo-actions">
-                  <Tag color="cyan" style={{ margin: 0, padding: '6px 10px', borderRadius: 8 }}>
-                    Đang lọc quanh: {geoCoords.label}
-                  </Tag>
-                  <Select
-                    aria-label="Bán kính tìm kiếm"
-                    size="middle"
-                    value={radiusKm}
-                    onChange={setRadiusKm}
-                    style={{ minWidth: 150 }}
-                    options={[
-                      { label: 'Bán kính 2 km', value: '2' },
-                      { label: 'Bán kính 5 km', value: '5' },
-                      { label: 'Bán kính 10 km', value: '10' },
-                      { label: 'Mọi khoảng cách', value: 'all' },
-                    ]}
-                  />
-                  <Button
-                    size="middle"
-                    onClick={() => {
-                      setGeoCoords(null);
-                      if (sort === 'nearest') setSort('newest');
-                    }}
-                  >
-                    Xóa vị trí
-                  </Button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </section>
@@ -760,6 +564,22 @@ const PublicRooms = () => {
         <div className="public-results-toolbar">
           <div className="public-results-count">
             Tìm thấy <strong>{totalRooms}</strong> phòng trống sẵn sàng cho thuê
+          </div>
+          <div className="public-results-sort">
+            <Select
+              id="filter-sort"
+              data-testid="filter-sort"
+              aria-label="Sắp xếp theo"
+              size="middle"
+              style={{ minWidth: 185 }}
+              value={sort}
+              onChange={setSort}
+              options={[
+                { label: 'Phòng mới đăng', value: 'newest' },
+                { label: 'Giá thấp đến cao', value: 'price_asc' },
+                { label: 'Giá cao đến thấp', value: 'price_desc' },
+              ]}
+            />
           </div>
         </div>
 
@@ -817,12 +637,6 @@ const PublicRooms = () => {
                     />
                     <div className="public-room-media-badges">
                       <span className="public-badge-status">Còn trống</span>
-                      {room.distanceKm !== null && room.distanceKm !== undefined && (
-                        <span className="public-badge-distance">
-                          <Navigation size={12} aria-hidden="true" />
-                          Cách bạn {room.distanceKm} km
-                        </span>
-                      )}
                     </div>
                   </div>
 

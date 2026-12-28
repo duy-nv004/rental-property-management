@@ -120,10 +120,7 @@ const locationsFixture = {
 };
 
 test.describe('Trang công khai: tìm phòng theo vị trí & chi tiết phòng', () => {
-  test('lọc theo Tỉnh/Quận, Tìm quanh vị trí của tôi bằng GPS và mở trang chi tiết', async ({ page, context }) => {
-    await context.grantPermissions(['geolocation']);
-    await context.setGeolocation({ latitude: 21.038, longitude: 105.792 });
-
+  test('lọc theo Khu vực và mở trang chi tiết', async ({ page }) => {
     await mockApi(page, {
       'GET /public/locations': (r) => json(r, locationsFixture),
       'GET /public/rooms': (r) => json(r, { rooms: publicRoomsFixture, total: 2, page: 1, totalPages: 1 }),
@@ -131,23 +128,25 @@ test.describe('Trang công khai: tìm phòng theo vị trí & chi tiết phòng'
     });
 
     await page.goto('/rooms');
-    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
+    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Phòng 202 · Saigon Central')).toBeVisible();
 
-    // Lọc theo Tỉnh/Thành phố TP.HCM qua AntD Select
-    await page.locator('.public-search-grid .ant-select').nth(0).click();
-    await page.locator('.ant-select-dropdown .ant-select-item-option', { hasText: 'TP.HCM' }).click();
+    // Không còn subtitle cũ, nút tìm quanh vị trí, nút bộ lọc hay thông báo/icon AI
+    await expect(page.locator('.public-hero-subtitle')).toHaveCount(0);
+    await expect(page.getByTestId('btn-near-me')).toHaveCount(0);
+    await expect(page.getByTestId('btn-more-filters')).toHaveCount(0);
+    await expect(page.getByTestId('ai-search-explanation')).toHaveCount(0);
+    await expect(page.getByTestId('unified-search-input')).toBeVisible();
+
+    // Lọc theo Khu vực TP.HCM qua AntD Cascader
+    await page.getByTestId('filter-area-location').click();
+    await page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'TP.HCM' }).click();
     await expect(page.getByText('Phòng 202 · Saigon Central')).toBeVisible();
     await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeHidden();
 
-    // Đặt lại bộ lọc -> bấm Tìm quanh vị trí của tôi
-    await page.getByRole('button', { name: 'Đặt lại bộ lọc' }).click();
+    // Đặt lại bộ lọc
+    await page.getByTestId('btn-reset-filters').click();
     await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
-
-    await page.getByTestId('btn-near-me').click();
-    await expect(page.getByText(/Cách bạn .* km/)).toBeVisible();
-    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
-    await expect(page.getByText('Phòng 202 · Saigon Central')).toBeHidden();
 
     // Mở chi tiết phòng 101
     await page.getByTestId('room-card-101').getByRole('button', { name: /Xem chi tiết/ }).click();
@@ -156,7 +155,7 @@ test.describe('Trang công khai: tìm phòng theo vị trí & chi tiết phòng'
     await expect(page.getByText('3.500.000 ₫').first()).toBeVisible();
   });
 
-  test('thanh tìm kiếm giữ 1 hàng gọn nhẹ, đưa bộ lọc phụ vào icon lọc và đầy đủ 63 tỉnh/thành + quận + phường', async ({ page }) => {
+  test('bộ lọc khu vực phân cấp và các bộ lọc giá, sức chứa, diện tích, tiện ích hiển thị trực tiếp', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mockApi(page, {
       'GET /public/locations': (r) => json(r, { cities: [], districtsByCity: {}, wardsByDistrict: {} }),
@@ -164,66 +163,65 @@ test.describe('Trang công khai: tìm phòng theo vị trí & chi tiết phòng'
     });
 
     await page.goto('/rooms');
-    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
+    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible({ timeout: 15000 });
 
-    // Chỉ có 1 khung tìm kiếm gọn, không tách thành khung lọc phụ
+    // Chỉ có 1 khung tìm kiếm gọn, các bộ lọc hiển thị trực tiếp không cần Popover
     await expect(page.locator('.public-search-panel')).toHaveCount(1);
-    await expect(page.locator('.public-filters-card')).toHaveCount(0);
-
-    const searchPanel = page.locator('.public-search-panel');
-    await expect(searchPanel.locator('#filter-city')).toBeVisible();
-    await expect(searchPanel.locator('#filter-district')).toBeVisible();
-    await expect(searchPanel.locator('#filter-keyword')).toBeVisible();
-    await expect(searchPanel.getByTestId('btn-near-me')).toBeVisible();
-    await expect(searchPanel.getByTestId('btn-more-filters')).toBeVisible();
-
-    // Các bộ lọc nâng cao mặc định ẩn trong Popover
     await expect(page.getByTestId('advanced-filter-popover')).toHaveCount(0);
 
-    const heroBox = await page.locator('.public-hero').boundingBox();
-    expect(heroBox).not.toBeNull();
-    expect(heroBox.height).toBeLessThan(180);
+    const searchPanel = page.locator('.public-search-panel');
+    await expect(searchPanel.getByTestId('unified-search-input')).toBeVisible();
+    await expect(searchPanel.getByTestId('unified-search-submit')).toBeVisible();
+    await expect(searchPanel.getByTestId('filter-area-location')).toBeVisible();
+    await expect(searchPanel.getByTestId('filter-price-range')).toBeVisible();
+    await expect(searchPanel.getByTestId('filter-capacity')).toBeVisible();
+    await expect(searchPanel.getByTestId('filter-area-range')).toBeVisible();
+    await expect(searchPanel.getByTestId('filter-amenities')).toBeVisible();
+    await expect(page.getByTestId('filter-sort')).toBeVisible();
 
-    const firstCardBox = await page.getByTestId('room-card-101').boundingBox();
-    expect(firstCardBox).not.toBeNull();
-    expect(firstCardBox.y).toBeLessThan(400);
+    // Chọn Khu vực phân cấp: Hà Nội -> Cầu Giấy -> Dịch Vọng Hậu
+    await page.getByTestId('filter-area-location').click();
+    await page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'Hà Nội' }).click();
+    await expect(page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'Cầu Giấy' })).toBeVisible();
+    await page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'Cầu Giấy' }).click();
+    await expect(page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'Dịch Vọng Hậu' })).toBeVisible();
+    await page.locator('.ant-cascader-dropdown:visible .ant-cascader-menu-item', { hasText: 'Dịch Vọng Hậu' }).click();
+    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
+  });
 
-    // Chọn An Giang -> TP. Long Xuyên trực tiếp trên thanh chính
-    await page.locator('.public-search-grid .ant-select').nth(0).click();
-    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'An Giang' })).toBeVisible();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'An Giang' }).click();
+  test('ô tìm kiếm gộp gửi kèm tọa độ ngầm khi hỏi bán kính quanh vị trí hiện tại', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 21.038, longitude: 105.792 });
 
-    await page.locator('.public-search-grid .ant-select').nth(1).click();
-    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'TP. Long Xuyên' })).toBeVisible();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'TP. Long Xuyên' }).click();
+    const calls = await mockApi(page, {
+      'GET /public/locations': (r) => json(r, locationsFixture),
+      'GET /public/rooms': (r) => json(r, { rooms: publicRoomsFixture, total: 2, page: 1, totalPages: 1 }),
+      'POST /public/rooms/ai-search': (r) =>
+        json(r, {
+          rooms: [publicRoomsFixture[0]],
+          data: [publicRoomsFixture[0]],
+          total: 1,
+          pagination: { total: 1, page: 1, totalPages: 1 },
+          appliedFilters: { maxPrice: 5000000, nearMe: true, radiusKm: 5 },
+          geoContext: { lat: 21.038, lng: 105.792, radiusKm: 5 },
+        }),
+    });
 
-    // Bấm icon Lọc để mở Popover bộ lọc nâng cao & kiểm tra Phường/Xã (Mỹ Bình)
-    await page.getByTestId('btn-more-filters').click();
-    const popover = page.getByTestId('advanced-filter-popover');
-    await expect(popover).toBeVisible();
-    await expect(popover.locator('#filter-ward')).toBeVisible();
-    await expect(popover.locator('#filter-price')).toBeVisible();
-    await expect(popover.locator('#filter-sort')).toBeVisible();
+    await page.goto('/rooms');
+    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible({ timeout: 15000 });
 
-    await popover.locator('.ant-select').nth(0).click();
-    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Mỹ Bình' })).toBeVisible();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Mỹ Bình' }).click();
+    const queryText = 'tìm phòng giá nhỏ hơn 5 triệu và bán kính nhỏ hơn 5km so với vị trí hiện tại';
+    await page.getByTestId('unified-search-input').fill(queryText);
+    await page.getByTestId('unified-search-submit').click();
 
-    // Popover vẫn giữ mở để chọn tiếp tiện ích Wifi mà không bị đóng đột ngột
-    await popover.getByRole('button', { name: 'Wifi' }).click();
-    await popover.getByRole('button', { name: 'Áp dụng' }).click();
-    await expect(popover).toBeHidden();
+    await expect(page.getByText('Phòng 101 · Sunshine Cầu Giấy')).toBeVisible();
+    await expect(page.getByText('Phòng 202 · Saigon Central')).toBeHidden();
 
-    // Kiểm tra lại Hà Nội -> Cầu Giấy -> Dịch Vọng Hậu
-    await page.locator('.public-search-grid .ant-select').nth(0).click();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Hà Nội' }).click();
-    await page.locator('.public-search-grid .ant-select').nth(1).click();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Cầu Giấy' }).click();
-
-    await page.getByTestId('btn-more-filters').click();
-    const popover2 = page.getByTestId('advanced-filter-popover');
-    await popover2.locator('.ant-select').nth(0).click();
-    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Dịch Vọng Hậu' })).toBeVisible();
+    const aiCall = calls.find((c) => c.key === 'POST /public/rooms/ai-search');
+    expect(aiCall).toBeTruthy();
+    expect(aiCall.body.query).toBe(queryText);
+    expect(aiCall.body.lat).toBe(21.038);
+    expect(aiCall.body.lng).toBe(105.792);
   });
 });
 

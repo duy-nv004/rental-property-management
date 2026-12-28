@@ -130,6 +130,14 @@ describe('filterAndSortPublicRooms', () => {
     assert.deepEqual(res.map((r) => r.id), [2]);
   });
 
+  test('lọc theo khoảng diện tích (minArea & maxArea)', () => {
+    const under26 = filterAndSortPublicRooms(sampleRooms, { maxArea: 26 });
+    assert.deepEqual(under26.map((r) => r.id), [1]);
+
+    const between25And30 = filterAndSortPublicRooms(sampleRooms, { minArea: 25, maxArea: 30 });
+    assert.deepEqual(between25And30.map((r) => r.id), [3, 1]);
+  });
+
   test('lọc theo bán kính GPS và sắp xếp gần nhất trước', () => {
     const res = filterAndSortPublicRooms(sampleRooms, {
       userLat: 21.024,
