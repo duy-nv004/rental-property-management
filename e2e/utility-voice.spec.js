@@ -15,13 +15,20 @@ test.describe('Chủ nhà: chốt số điện nước bằng giọng nói', () 
         start() {
           setTimeout(() => {
             if (this.onresult) {
-              this.onresult({
-                results: [
-                  [{ transcript: 'Phòng 101 điện 1520 nước 84, phòng 102 điện 2310 nước 105' }],
-                ],
-              });
+              const r1 = [{ transcript: 'Phòng 101 điện 1520 nước 84' }];
+              r1.isFinal = true;
+              this.onresult({ results: [r1] });
             }
           }, 80);
+          setTimeout(() => {
+            if (this.onresult) {
+              const r1 = [{ transcript: 'Phòng 101 điện 1520 nước 84' }];
+              r1.isFinal = true;
+              const r2 = [{ transcript: 'phòng 102 điện 2310 nước 105' }];
+              r2.isFinal = false;
+              this.onresult({ results: [r1, r2] });
+            }
+          }, 300);
         }
         stop() {
           if (this.onend) this.onend();
@@ -93,16 +100,15 @@ test.describe('Chủ nhà: chốt số điện nước bằng giọng nói', () 
     await expect(voiceBtn).toBeVisible();
     await voiceBtn.click();
 
-    // Chờ transcript cập nhật khi đang nghe, rồi bấm Dừng đọc
-    await expect(page.getByTestId('voice-meter-banner')).toContainText('Phòng 101 điện 1520 nước 84');
-    await page.getByTestId('btn-voice-meter').click();
-
-    // Kiểm tra các ô InputNumber được điền nháp đúng giá trị
+    // Khi ĐANG NGHE (chưa bấm Dừng đọc), các ô phải tự điền luôn theo thời gian thực
     await expect(page.getByLabel('Chỉ số điện mới của phòng 101')).toHaveValue('1520');
     await expect(page.getByLabel('Chỉ số nước mới của phòng 101')).toHaveValue('84');
     await expect(page.getByLabel('Chỉ số điện mới của phòng 102')).toHaveValue('2310');
     await expect(page.getByLabel('Chỉ số nước mới của phòng 102')).toHaveValue('105');
-    await expect(page.getByTestId('voice-meter-banner')).toContainText('Đã điền nháp P.101, P.102');
+
+    // Bấm Dừng đọc sau khi đã điền xong
+    await page.getByTestId('btn-voice-meter').click();
+    await expect(page.getByTestId('voice-meter-banner')).toContainText('Đã điền nháp');
 
     // Bấm Xuất hóa đơn hàng loạt sau khi đã kiểm tra lại
     await page.getByRole('button', { name: 'Xuất hóa đơn hàng loạt' }).click();

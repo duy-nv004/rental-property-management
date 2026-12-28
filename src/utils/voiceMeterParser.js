@@ -100,3 +100,36 @@ export const parseVoiceMeterTranscript = (transcript, rooms = [], closedRoomIds 
     unmatchedRooms,
   };
 };
+
+export const collectVoiceChunks = (results, processedFinalIndices = new Set()) => {
+  const newFinalParts = [];
+  const interimParts = [];
+  const allParts = [];
+  const newIndices = [];
+
+  if (!results || typeof results.length !== 'number') {
+    return { newFinalText: '', interimText: '', fullTranscript: '', newIndices: [] };
+  }
+
+  for (let i = 0; i < results.length; i += 1) {
+    const item = results[i];
+    const text = String(item?.[0]?.transcript || '').trim();
+    if (!text) continue;
+    allParts.push(text);
+    if (item?.isFinal) {
+      if (!processedFinalIndices.has(i)) {
+        newFinalParts.push(text);
+        newIndices.push(i);
+      }
+    } else {
+      interimParts.push(text);
+    }
+  }
+
+  return {
+    newFinalText: newFinalParts.join(' ').trim(),
+    interimText: interimParts.join(' ').trim(),
+    fullTranscript: allParts.join(' ').trim(),
+    newIndices,
+  };
+};

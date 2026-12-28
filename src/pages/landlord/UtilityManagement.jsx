@@ -11,7 +11,7 @@ import LiveScannerModal from '../../components/LiveScannerModal';
 import useVoiceRecorder from '../../hooks/useVoiceRecorder';
 import { computeMeterUsage, buildMeterSyncPayload } from '../../utils/contracts';
 import { getLatestReading as getLatestReadingUtil, computeUsageAnomaly } from '../../utils/utilityAnomaly';
-import { parseVoiceMeterTranscript } from '../../utils/voiceMeterParser';
+import { parseVoiceMeterTranscript, collectVoiceChunks } from '../../utils/voiceMeterParser';
 
 const MeterCell = ({
   room,
@@ -124,6 +124,16 @@ const UtilityManagement = () => {
   const [voiceFilledRoomIds, setVoiceFilledRoomIds] = useState(() => new Set());
   const speechRef = useRef(null);
   const latestTranscriptRef = useRef('');
+  const latestInterimRef = useRef('');
+  const processedFinalIndicesRef = useRef(new Set());
+  const interimDebounceRef = useRef(null);
+
+  useEffect(() => () => {
+    if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
+    try {
+      speechRef.current?.stop();
+    } catch {}
+  }, []);
   const {
     recording: audioRecording,
     supported: audioRecorderSupported,
@@ -427,15 +437,17 @@ const UtilityManagement = () => {
   const isVoiceActive = voiceListening || audioRecording;
 
   const applyVoiceTranscript = useCallback(
-    (rawText) => {
+    (rawText, { isLive = false } = {}) => {
       const text = String(rawText || '').trim();
       if (!text) {
-        setVoiceFeedback({
-          type: 'warning',
-          message: 'Chưa nghe rõ nội dung. Vui lòng thử đọc lại, ví dụ: "Phòng 101 điện 1520 nước 84".',
-          transcript: '',
-        });
-        return;
+        if (!isLive) {
+          setVoiceFeedback({
+            type: 'warning',
+            message: 'Chưa nghe rõ nội dung. Vui lòng thử đọc lại, ví dụ: "Phòng 101 điện 1520 nước 84".',
+            transcript: '',
+          });
+        }
+        return false;
       }
 
       const closedIds = new Set(filteredRooms.filter(isClosed).map((r) => r.id));
@@ -480,7 +492,10 @@ const UtilityManagement = () => {
           detail: notes.join(' · '),
           transcript: text,
         });
-      } else {
+        return true;
+      }
+
+      if (!isLive) {
         setVoiceFeedback({
           type: 'warning',
           message: 'Không nhận diện được phòng và chỉ số hợp lệ. Hãy đọc theo mẫu: "Phòng 101 điện 1520 nước 84".',
@@ -488,6 +503,7 @@ const UtilityManagement = () => {
           transcript: text,
         });
       }
+      return false;
     },
     [filteredRooms, currentMonth, currentYear]
   );
@@ -496,6 +512,7 @@ const UtilityManagement = () => {
     const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
     if (voiceListening) {
+      if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
       speechRef.current?.stop();
       setVoiceListening(false);
       return;
@@ -525,23 +542,39 @@ const UtilityManagement = () => {
       setVoiceFeedback(null);
       setVoiceTranscript('');
       latestTranscriptRef.current = '';
+      latestInterimRef.current = '';
+      processedFinalIndicesRef.current = new Set();
+      if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
+
       const recognition = new SpeechRec();
       recognition.lang = 'vi-VN';
       recognition.continuous = true;
       recognition.interimResults = true;
 
       recognition.onresult = (event) => {
-        let combined = '';
-        for (let i = 0; i < event.results.length; i += 1) {
-          combined += event.results[i][0]?.transcript || '';
-          if (i < event.results.length - 1) combined += ' ';
+        const { newFinalText, interimText, fullTranscript, newIndices } = collectVoiceChunks(
+          event.results,
+          processedFinalIndicesRef.current
+        );
+        latestTranscriptRef.current = fullTranscript;
+        latestInterimRef.current = interimText;
+        setVoiceTranscript(fullTranscript);
+
+        if (newFinalText) {
+          newIndices.forEach((idx) => processedFinalIndicesRef.current.add(idx));
+          applyVoiceTranscript(newFinalText, { isLive: true });
         }
-        const trimmed = combined.trim();
-        latestTranscriptRef.current = trimmed;
-        setVoiceTranscript(trimmed);
+
+        if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
+        if (interimText) {
+          interimDebounceRef.current = setTimeout(() => {
+            applyVoiceTranscript(interimText, { isLive: true });
+          }, 450);
+        }
       };
 
       recognition.onerror = (event) => {
+        if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
         setVoiceListening(false);
         if (event?.error === 'not-allowed') {
           message.error('Vui lòng cấp quyền micro để sử dụng nhập số bằng giọng nói.');
@@ -551,9 +584,13 @@ const UtilityManagement = () => {
       };
 
       recognition.onend = () => {
+        if (interimDebounceRef.current) clearTimeout(interimDebounceRef.current);
         setVoiceListening(false);
-        if (latestTranscriptRef.current) {
-          applyVoiceTranscript(latestTranscriptRef.current);
+        if (latestInterimRef.current) {
+          applyVoiceTranscript(latestInterimRef.current, { isLive: false });
+          latestInterimRef.current = '';
+        } else if (processedFinalIndicesRef.current.size === 0 && latestTranscriptRef.current) {
+          applyVoiceTranscript(latestTranscriptRef.current, { isLive: false });
         }
       };
 

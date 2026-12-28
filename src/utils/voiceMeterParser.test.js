@@ -3,7 +3,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVoiceMeterTranscript } from './voiceMeterParser.js';
+import { parseVoiceMeterTranscript, collectVoiceChunks } from './voiceMeterParser.js';
 
 const sampleRooms = [
   { id: 1, roomNumber: '101' },
@@ -71,5 +71,24 @@ describe('parseVoiceMeterTranscript (TDD)', () => {
   test('trả rỗng an toàn khi transcript trống hoặc không hợp lệ', () => {
     const res = parseVoiceMeterTranscript('   ', sampleRooms);
     assert.deepEqual(res, { updates: [], skippedClosed: [], unmatchedRooms: [] });
+  });
+});
+
+describe('collectVoiceChunks (real-time TDD)', () => {
+  test('tách phần isFinal mới chưa xử lý và phần interim đang nói dở', () => {
+    const processed = new Set([0]);
+    const results = [
+      { isFinal: true, 0: { transcript: 'Phòng 101 điện 1520 nước 84' } },
+      { isFinal: true, 0: { transcript: 'phòng 102 điện 2310 nước 105' } },
+      { isFinal: false, 0: { transcript: 'phòng 103 điện 50' } },
+    ];
+    const res = collectVoiceChunks(results, processed);
+    assert.equal(res.newFinalText, 'phòng 102 điện 2310 nước 105');
+    assert.equal(res.interimText, 'phòng 103 điện 50');
+    assert.deepEqual(res.newIndices, [1]);
+    assert.equal(
+      res.fullTranscript,
+      'Phòng 101 điện 1520 nước 84 phòng 102 điện 2310 nước 105 phòng 103 điện 50'
+    );
   });
 });
