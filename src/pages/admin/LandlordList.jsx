@@ -5,6 +5,7 @@ import PropTypes from 'prop-types';
 import adminService from '../../services/adminService';
 import PageHeader from '../../components/admin/PageHeader';
 import ResponsiveFilterBar from '../../components/common/ResponsiveFilterBar';
+import { isPlanExpiredVN as isPlanExpired, formatDateVN } from '../../utils/planExpiry';
 
 // ─── Constants ──────────────────────────────────────────────────────────────────
 
@@ -32,26 +33,6 @@ const PLAN_STYLES = {
   FREE: { color: '#475569', bg: '#F1F5F9' },
   BASIC: { color: '#0369A1', bg: '#F0F9FF' },
   PRO: { color: '#0F766E', bg: '#F0FDFA' },
-};
-
-const getTodayDateOnly = () => {
-  const now = new Date();
-  const vnTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
-  const y = vnTime.getFullYear();
-  const m = String(vnTime.getMonth() + 1).padStart(2, '0');
-  const d = String(vnTime.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
-const isPlanExpired = (planExpiresAt) => {
-  if (!planExpiresAt) return false;
-  return String(planExpiresAt).slice(0, 10) < getTodayDateOnly();
-};
-
-const formatDateVN = (dateStr) => {
-  if (!dateStr) return '—';
-  const parts = String(dateStr).slice(0, 10).split('-');
-  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dateStr;
 };
 
 // ─── Sub-components ──────────────────────────────────────────────────────────────

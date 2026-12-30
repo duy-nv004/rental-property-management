@@ -3,6 +3,7 @@ import { Row, Col, Card, Button, Modal, Tag, Spin, Alert, Space, message, Segmen
 import { Landmark, Crown, Clock, Calendar, CheckCircle2, Zap, Loader2, AlertTriangle, Sparkles, Building, DoorOpen, Cpu, XCircle, Bot } from 'lucide-react';
 import authService from '../../services/authService';
 import PageHeader from '../../components/admin/PageHeader';
+import { computePlanExpiryStatus } from '../../utils/planExpiry';
 
 const PLAN_TIERS = { free: 0, basic: 1, pro: 2 };
 const MAX_POLL_ATTEMPTS = 300; // 300 lần x 2 giây = 10 phút
@@ -230,53 +231,7 @@ const Plans = () => {
   const calculateExpiryStatus = () => {
     const currentPlan = userProfile?.plan || storedUser?.plan || 'free';
     const expiresAt = userProfile?.planExpiresAt || storedUser?.planExpiresAt;
-
-    if (currentPlan === 'free') {
-      return { isFree: true, text: 'Miễn phí vĩnh viễn (có giới hạn hạn mức)', status: 'active', badgeColor: 'blue', daysLeftText: 'Vô thời hạn', daysCount: 0 };
-    }
-
-    if (!expiresAt) {
-      return { isFree: false, text: 'Chưa có thông tin thời hạn', status: 'none', badgeColor: 'default', daysLeftText: 'N/A', daysCount: 0 };
-    }
-
-    const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
-    const today = new Date(`${todayVnStr}T00:00:00`);
-    const expDate = new Date(`${String(expiresAt).slice(0, 10)}T00:00:00`);
-
-    const diffTime = expDate - today;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    const dateParts = String(expiresAt).slice(0, 10).split('-');
-    const formattedDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}/${dateParts[0]}` : expiresAt;
-
-    if (diffDays > 0) {
-      return {
-        isFree: false,
-        text: `Đang hoạt động • Hết hạn vào ${formattedDate}`,
-        status: 'active',
-        badgeColor: 'green',
-        daysLeftText: `Còn ${diffDays} ngày`,
-        daysCount: diffDays,
-      };
-    } else if (diffDays === 0) {
-      return {
-        isFree: false,
-        text: `Hết hạn vào hôm nay (${formattedDate})`,
-        status: 'today',
-        badgeColor: 'orange',
-        daysLeftText: 'Hết hạn hôm nay',
-        daysCount: 0,
-      };
-    } else {
-      return {
-        isFree: false,
-        text: `Đã hết hạn ngày ${formattedDate}`,
-        status: 'expired',
-        badgeColor: 'red',
-        daysLeftText: `Đã quá hạn ${Math.abs(diffDays)} ngày`,
-        daysCount: diffDays,
-      };
-    }
+    return computePlanExpiryStatus({ plan: currentPlan, planExpiresAt: expiresAt });
   };
 
   const handleSelectPlan = (plan) => {
@@ -428,8 +383,16 @@ const Plans = () => {
                 <div style={{ fontSize: 24, fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   Gói {currentPlanName.toUpperCase()}
                   <Tag
-                    color={currentStatus.badgeColor === 'green' ? '#10b981' : currentStatus.badgeColor === 'red' ? '#ef4444' : currentStatus.badgeColor === 'orange' ? '#f59e0b' : '#3b82f6'}
-                    style={{ fontWeight: 600, fontSize: 12 }}
+                    color={
+                      currentStatus.badgeColor === 'green'
+                        ? '#047857'
+                        : currentStatus.badgeColor === 'red'
+                          ? '#dc2626'
+                          : currentStatus.badgeColor === 'orange'
+                            ? '#b45309'
+                            : '#1d4ed8'
+                    }
+                    style={{ fontWeight: 600, fontSize: 12, margin: 0, whiteSpace: 'nowrap' }}
                   >
                     {currentStatus.daysLeftText}
                   </Tag>
@@ -450,7 +413,9 @@ const Plans = () => {
                     Trạng thái:{' '}
                     {currentStatus.status === 'expired'
                       ? <strong style={{ color: '#FCA5A5' }}>Đã quá hạn sử dụng</strong>
-                      : <strong style={{ color: '#5EEAD4' }}>Đang hoạt động</strong>}
+                      : currentStatus.status === 'none'
+                        ? <strong style={{ color: '#CBD5E1' }}>Chưa có thông tin</strong>
+                        : <strong style={{ color: '#5EEAD4' }}>Đang hoạt động</strong>}
                   </span>
                 </div>
               )}
