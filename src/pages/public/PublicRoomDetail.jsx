@@ -94,6 +94,14 @@ const VIEWING_TIME_SLOTS = Array.from({ length: 27 }, (_, idx) => {
   return `${hours}:${minutes}`;
 });
 
+const getRequestErrorMessage = (err, fallback) => {
+  if (err?.response?.data?.message) return err.response.data.message;
+  if (err?.code === 'ECONNABORTED' || /timeout/i.test(err?.message || '')) {
+    return 'Kết nối tới máy chủ bị quá thời gian. Vui lòng thử lại.';
+  }
+  return fallback;
+};
+
 const PublicRoomDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -296,7 +304,7 @@ const PublicRoomDetail = () => {
       setViewingResult(createdBooking);
       message.success('Đặt lịch xem phòng thành công!');
     } catch (err) {
-      message.error(err.response?.data?.message || 'Không thể đặt lịch xem phòng.');
+      message.error(getRequestErrorMessage(err, 'Không thể đặt lịch xem phòng.'));
     } finally {
       setViewingSubmitting(false);
     }
@@ -331,7 +339,7 @@ const PublicRoomDetail = () => {
       });
       message.success('Đã tạo mã giữ phòng! Vui lòng quét VietQR để hoàn tất đặt cọc.');
     } catch (err) {
-      message.error(err.response?.data?.message || 'Không thể tạo yêu cầu đặt cọc.');
+      message.error(getRequestErrorMessage(err, 'Không thể tạo yêu cầu đặt cọc.'));
     } finally {
       setDepositSubmitting(false);
     }

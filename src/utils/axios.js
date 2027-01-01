@@ -6,7 +6,7 @@ const baseURL = import.meta.env.VITE_API_BASE_URL;
 
 const axiosInstance = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: 30000,
   withCredentials: true, // Cho phép trình duyệt tự động gửi và nhận HttpOnly Cookie (refreshToken)
   headers: {
     'Content-Type': 'application/json',
