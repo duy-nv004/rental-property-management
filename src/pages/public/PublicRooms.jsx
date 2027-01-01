@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, Input, Select, Cascader, Empty, Spin, Pagination, Result, message } from 'antd';
+import { Button, Input, Select, Cascader, Popover, Slider, Empty, Spin, Pagination, Result, message } from 'antd';
 import {
   Building2,
   MapPin,
@@ -42,43 +42,52 @@ export const ROOM_PLACEHOLDER_SVG =
     </svg>`
   );
 
-const PRICE_RANGE_MAP = {
-  under_3: { minPrice: undefined, maxPrice: '3000000' },
-  '3_5': { minPrice: '3000000', maxPrice: '5000000' },
-  '5_8': { minPrice: '5000000', maxPrice: '8000000' },
-  '8_12': { minPrice: '8000000', maxPrice: '12000000' },
-  over_12: { minPrice: '12000000', maxPrice: undefined },
+const PRICE_MIN = 0;
+const PRICE_MAX = 20000000;
+const PRICE_STEP = 500000;
+
+const AREA_MIN = 0;
+const AREA_MAX = 100;
+const AREA_STEP = 5;
+
+const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+
+const toPriceBoundsTuple = (minPrice, maxPrice) => {
+  const hasMin = minPrice !== undefined && minPrice !== null && minPrice !== '';
+  const hasMax = maxPrice !== undefined && maxPrice !== null && maxPrice !== '';
+  if (!hasMin && !hasMax) return null;
+  const min = hasMin ? clamp(Number(minPrice), PRICE_MIN, PRICE_MAX) : PRICE_MIN;
+  const max = hasMax ? clamp(Number(maxPrice), PRICE_MIN, PRICE_MAX) : PRICE_MAX;
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  return lo === PRICE_MIN && hi === PRICE_MAX ? null : [lo, hi];
 };
 
-const AREA_RANGE_MAP = {
-  under_20: { minArea: undefined, maxArea: '20' },
-  '20_30': { minArea: '20', maxArea: '30' },
-  over_30: { minArea: '30', maxArea: undefined },
+const toAreaBoundsTuple = (minArea, maxArea) => {
+  const hasMin = minArea !== undefined && minArea !== null && minArea !== '';
+  const hasMax = maxArea !== undefined && maxArea !== null && maxArea !== '';
+  if (!hasMin && !hasMax) return null;
+  const min = hasMin ? clamp(Number(minArea), AREA_MIN, AREA_MAX) : AREA_MIN;
+  const max = hasMax ? clamp(Number(maxArea), AREA_MIN, AREA_MAX) : AREA_MAX;
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  return lo === AREA_MIN && hi === AREA_MAX ? null : [lo, hi];
 };
 
-const inferPriceRangeKey = (minPrice, maxPrice) => {
-  const min = minPrice ? Number(minPrice) : null;
-  const max = maxPrice ? Number(maxPrice) : null;
-  if (!min && max === 3000000) return 'under_3';
-  if (min === 3000000 && max === 5000000) return '3_5';
-  if (min === 5000000 && max === 8000000) return '5_8';
-  if (min === 8000000 && max === 12000000) return '8_12';
-  if (min === 12000000 && !max) return 'over_12';
-  if (!min && max && max <= 3000000) return 'under_3';
-  if (!min && max && max <= 5000000) return '3_5';
-  if (!min && max && max <= 8000000) return '5_8';
-  if (!min && max && max <= 12000000) return '8_12';
-  return undefined;
+const formatPriceRangeInput = (range) => {
+  if (!Array.isArray(range)) return '';
+  const [min, max] = range;
+  const maxLabel = max >= PRICE_MAX ? `${formatVND(PRICE_MAX)}+` : formatVND(max);
+  return `${formatVND(min)} - ${maxLabel}`;
 };
 
-const inferAreaRangeKey = (minArea, maxArea) => {
-  const min = minArea ? Number(minArea) : null;
-  const max = maxArea ? Number(maxArea) : null;
-  if (!min && max === 20) return 'under_20';
-  if (min === 20 && max === 30) return '20_30';
-  if (min && min >= 30 && !max) return 'over_30';
-  if (min && min >= 20 && !max) return '20_30';
-  return undefined;
+const formatAreaRangeInput = (range) => {
+  if (!Array.isArray(range)) return '';
+  const [min, max] = range;
+  const maxLabel = max >= AREA_MAX ? `${AREA_MAX}+ m²` : `${max} m²`;
+  return `${min} m² - ${maxLabel}`;
 };
 
 const NEAR_ME_QUERY_RE = /vị\s*trí\s*(của\s*tôi|hiện\s*tại)|gần\s*(đây|tôi)|quanh\s*(đây|tôi)/i;
@@ -109,8 +118,10 @@ const PublicRooms = () => {
   const [ward, setWard] = useState(undefined);
   const [searchInput, setSearchInput] = useState('');
   const [searchText, setSearchText] = useState('');
-  const [priceRange, setPriceRange] = useState(undefined);
-  const [areaRange, setAreaRange] = useState(undefined);
+  const [priceRange, setPriceRange] = useState(null);
+  const [areaRange, setAreaRange] = useState(null);
+  const [pricePopoverOpen, setPricePopoverOpen] = useState(false);
+  const [areaPopoverOpen, setAreaPopoverOpen] = useState(false);
   const [capacity, setCapacity] = useState(undefined);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [sort, setSort] = useState('newest');
@@ -134,15 +145,21 @@ const PublicRooms = () => {
         ? '/admin/dashboard'
         : '/tenant/dashboard';
 
-  const activePriceBounds = useMemo(
-    () => (priceRange ? PRICE_RANGE_MAP[priceRange] || {} : {}),
-    [priceRange]
-  );
+  const activePriceBounds = useMemo(() => {
+    if (!Array.isArray(priceRange)) return {};
+    return {
+      minPrice: priceRange[0] > PRICE_MIN ? String(priceRange[0]) : undefined,
+      maxPrice: priceRange[1] < PRICE_MAX ? String(priceRange[1]) : undefined,
+    };
+  }, [priceRange]);
 
-  const activeAreaBounds = useMemo(
-    () => (areaRange ? AREA_RANGE_MAP[areaRange] || {} : {}),
-    [areaRange]
-  );
+  const activeAreaBounds = useMemo(() => {
+    if (!Array.isArray(areaRange)) return {};
+    return {
+      minArea: areaRange[0] > AREA_MIN ? String(areaRange[0]) : undefined,
+      maxArea: areaRange[1] < AREA_MAX ? String(areaRange[1]) : undefined,
+    };
+  }, [areaRange]);
 
   const fetchLocations = useCallback(async () => {
     try {
@@ -289,8 +306,8 @@ const PublicRooms = () => {
     setWard(undefined);
     setSearchInput('');
     setSearchText('');
-    setPriceRange(undefined);
-    setAreaRange(undefined);
+    setPriceRange(null);
+    setAreaRange(null);
     setCapacity(undefined);
     setSelectedAmenities([]);
     setGeoContext(null);
@@ -320,8 +337,8 @@ const PublicRooms = () => {
       setCity(f.city || undefined);
       setDistrict(f.district || undefined);
       setWard(f.ward || undefined);
-      setPriceRange(inferPriceRangeKey(f.minPrice, f.maxPrice));
-      setAreaRange(inferAreaRangeKey(f.minArea, f.maxArea));
+      setPriceRange(toPriceBoundsTuple(f.minPrice, f.maxPrice));
+      setAreaRange(toAreaBoundsTuple(f.minArea, f.maxArea));
       setCapacity(f.capacity ? String(f.capacity) : undefined);
       setSelectedAmenities(Array.isArray(f.amenities) ? f.amenities : []);
       setSearchText(f.search || '');
@@ -488,24 +505,63 @@ const PublicRooms = () => {
                 }}
               />
 
-              <Select
-                id="filter-price-range"
-                data-testid="filter-price-range"
-                aria-label="Khoảng giá"
-                size="large"
-                style={{ width: '100%' }}
-                allowClear
-                placeholder="Khoảng giá"
-                value={priceRange}
-                onChange={setPriceRange}
-                options={[
-                  { label: 'Dưới 3 triệu/tháng', value: 'under_3' },
-                  { label: '3 - 5 triệu/tháng', value: '3_5' },
-                  { label: '5 - 8 triệu/tháng', value: '5_8' },
-                  { label: '8 - 12 triệu/tháng', value: '8_12' },
-                  { label: 'Trên 12 triệu/tháng', value: 'over_12' },
-                ]}
-              />
+              <Popover
+                trigger="click"
+                placement="bottomLeft"
+                open={pricePopoverOpen}
+                onOpenChange={setPricePopoverOpen}
+                content={
+                  <div className="public-range-popover">
+                    <div className="public-range-popover-head">
+                      <span>Khoảng giá thuê</span>
+                      {priceRange && (
+                        <button
+                          type="button"
+                          className="public-range-reset-btn"
+                          onClick={() => setPriceRange(null)}
+                        >
+                          Đặt lại
+                        </button>
+                      )}
+                    </div>
+                    <Slider
+                      range
+                      min={PRICE_MIN}
+                      max={PRICE_MAX}
+                      step={PRICE_STEP}
+                      value={priceRange || [PRICE_MIN, PRICE_MAX]}
+                      tooltip={{ formatter: (v) => (v >= PRICE_MAX ? `${formatVND(PRICE_MAX)}+` : formatVND(v)) }}
+                      onChange={(val) => {
+                        const [lo, hi] = val;
+                        setPriceRange(lo === PRICE_MIN && hi === PRICE_MAX ? null : [lo, hi]);
+                      }}
+                    />
+                    <div className="public-range-popover-values">
+                      <span>{formatVND(priceRange ? priceRange[0] : PRICE_MIN)}</span>
+                      <span>
+                        {(priceRange ? priceRange[1] : PRICE_MAX) >= PRICE_MAX
+                          ? `${formatVND(PRICE_MAX)}+`
+                          : formatVND(priceRange[1])}
+                      </span>
+                    </div>
+                  </div>
+                }
+              >
+                <Input
+                  id="filter-price-range"
+                  data-testid="filter-price-range"
+                  aria-label="Khoảng giá"
+                  size="large"
+                  readOnly
+                  allowClear
+                  className="public-range-input"
+                  placeholder="Khoảng giá"
+                  value={formatPriceRangeInput(priceRange)}
+                  onChange={(e) => {
+                    if (!e.target.value) setPriceRange(null);
+                  }}
+                />
+              </Popover>
 
               <Select
                 id="filter-capacity"
@@ -524,22 +580,63 @@ const PublicRooms = () => {
                 ]}
               />
 
-              <Select
-                id="filter-area-range"
-                data-testid="filter-area-range"
-                aria-label="Khoảng diện tích"
-                size="large"
-                style={{ width: '100%' }}
-                allowClear
-                placeholder="Khoảng diện tích"
-                value={areaRange}
-                onChange={setAreaRange}
-                options={[
-                  { label: 'Dưới 20 m²', value: 'under_20' },
-                  { label: '20 - 30 m²', value: '20_30' },
-                  { label: 'Trên 30 m²', value: 'over_30' },
-                ]}
-              />
+              <Popover
+                trigger="click"
+                placement="bottomLeft"
+                open={areaPopoverOpen}
+                onOpenChange={setAreaPopoverOpen}
+                content={
+                  <div className="public-range-popover">
+                    <div className="public-range-popover-head">
+                      <span>Khoảng diện tích</span>
+                      {areaRange && (
+                        <button
+                          type="button"
+                          className="public-range-reset-btn"
+                          onClick={() => setAreaRange(null)}
+                        >
+                          Đặt lại
+                        </button>
+                      )}
+                    </div>
+                    <Slider
+                      range
+                      min={AREA_MIN}
+                      max={AREA_MAX}
+                      step={AREA_STEP}
+                      value={areaRange || [AREA_MIN, AREA_MAX]}
+                      tooltip={{ formatter: (v) => (v >= AREA_MAX ? `${AREA_MAX}+ m²` : `${v} m²`) }}
+                      onChange={(val) => {
+                        const [lo, hi] = val;
+                        setAreaRange(lo === AREA_MIN && hi === AREA_MAX ? null : [lo, hi]);
+                      }}
+                    />
+                    <div className="public-range-popover-values">
+                      <span>{areaRange ? areaRange[0] : AREA_MIN} m²</span>
+                      <span>
+                        {(areaRange ? areaRange[1] : AREA_MAX) >= AREA_MAX
+                          ? `${AREA_MAX}+ m²`
+                          : `${areaRange[1]} m²`}
+                      </span>
+                    </div>
+                  </div>
+                }
+              >
+                <Input
+                  id="filter-area-range"
+                  data-testid="filter-area-range"
+                  aria-label="Khoảng diện tích"
+                  size="large"
+                  readOnly
+                  allowClear
+                  className="public-range-input"
+                  placeholder="Khoảng diện tích"
+                  value={formatAreaRangeInput(areaRange)}
+                  onChange={(e) => {
+                    if (!e.target.value) setAreaRange(null);
+                  }}
+                />
+              </Popover>
 
               <Select
                 id="filter-amenities"

@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   Alert,
   Button,
@@ -40,6 +42,7 @@ import {
   buildRoomImageUrl,
   formatVND,
   parseJsonArray,
+  resolveAddressCoordinates,
 } from '../../utils/publicRooms';
 import { ROOM_PLACEHOLDER_SVG } from './PublicRooms';
 import '../../styles/public.css';
@@ -109,6 +112,8 @@ const PublicRoomDetail = () => {
   const [room, setRoom] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
 
   // Modal đặt lịch xem phòng
   const [viewingOpen, setViewingOpen] = useState(false);
@@ -220,6 +225,77 @@ const PublicRoomDetail = () => {
       clearInterval(timer);
     };
   }, [depositOpen, depositSession, depositLiveStatus, fetchRoomDetail]);
+
+  const rawBuilding = room?.building || {};
+  const rawFullAddress = [rawBuilding.address, rawBuilding.ward, rawBuilding.district, rawBuilding.city]
+    .filter(Boolean)
+    .join(', ');
+  const hasExactCoords =
+    rawBuilding.latitude !== null &&
+    rawBuilding.latitude !== undefined &&
+    rawBuilding.latitude !== '' &&
+    rawBuilding.longitude !== null &&
+    rawBuilding.longitude !== undefined &&
+    rawBuilding.longitude !== '' &&
+    Number.isFinite(Number(rawBuilding.latitude)) &&
+    Number.isFinite(Number(rawBuilding.longitude));
+  const fallbackGeo = !hasExactCoords && room ? resolveAddressCoordinates(rawFullAddress || rawBuilding.name || '') : null;
+  const mapLat = hasExactCoords ? Number(rawBuilding.latitude) : fallbackGeo?.latitude ?? null;
+  const mapLng = hasExactCoords ? Number(rawBuilding.longitude) : fallbackGeo?.longitude ?? null;
+
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (!room || !el || !Number.isFinite(mapLat) || !Number.isFinite(mapLng)) return undefined;
+
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.remove();
+      mapInstanceRef.current = null;
+    }
+
+    const map = L.map(el, {
+      center: [mapLat, mapLng],
+      zoom: hasExactCoords ? 16 : 14,
+      scrollWheelZoom: false,
+      attributionControl: false,
+    });
+
+    const primaryTileLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19 }
+    );
+    let switchedToFallback = false;
+    primaryTileLayer.on('tileerror', () => {
+      if (switchedToFallback) return;
+      switchedToFallback = true;
+      map.removeLayer(primaryTileLayer);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+      }).addTo(map);
+    });
+    primaryTileLayer.addTo(map);
+
+    const pinIcon = L.divIcon({
+      className: 'public-map-pin-icon',
+      html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#0F766E;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(15,23,42,0.35);transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;"><div style="width:8px;height:8px;border-radius:50%;background:#ffffff;transform:rotate(45deg);"></div></div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 28],
+    });
+
+    L.marker([mapLat, mapLng], { icon: pinIcon }).addTo(map);
+    mapInstanceRef.current = map;
+
+    const resizeTimer = setTimeout(() => {
+      map.invalidateSize();
+    }, 150);
+
+    return () => {
+      clearTimeout(resizeTimer);
+      map.remove();
+      if (mapInstanceRef.current === map) {
+        mapInstanceRef.current = null;
+      }
+    };
+  }, [room, mapLat, mapLng, hasExactCoords]);
 
   const openViewingModal = () => {
     const saved = getSavedUserDefaults();
@@ -467,16 +543,9 @@ const PublicRoomDetail = () => {
     />
   ) : null;
 
-  const hasCoords = building.latitude !== null && building.latitude !== undefined && building.longitude !== null && building.longitude !== undefined;
-  const latNum = Number(building.latitude);
-  const lngNum = Number(building.longitude);
-  const osmEmbedUrl =
-    hasCoords && Number.isFinite(latNum) && Number.isFinite(lngNum)
-      ? `https://www.openstreetmap.org/export/embed.html?bbox=${lngNum - 0.008}%2C${latNum - 0.006}%2C${lngNum + 0.008}%2C${latNum + 0.006}&layer=mapnik&marker=${latNum}%2C${lngNum}`
-      : null;
   const googleMapsUrl =
-    hasCoords && Number.isFinite(latNum) && Number.isFinite(lngNum)
-      ? `https://www.google.com/maps/search/?api=1&query=${latNum},${lngNum}`
+    hasExactCoords
+      ? `https://www.google.com/maps/search/?api=1&query=${mapLat},${mapLng}`
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress || building.name || 'Hà Nội')}`;
 
   const isAvailable = room.status === 'empty';
@@ -649,9 +718,85 @@ const PublicRoomDetail = () => {
                 </div>
               </div>
             </section>
+          </div>
+
+          {/* Cột phải: Đặt lịch / Đặt cọc & Bản đồ vị trí */}
+          <div className="public-detail-sidebar-col">
+            <aside className="public-sticky-sidebar" aria-label="Đặt lịch và đặt cọc phòng">
+              <div style={{ fontSize: '0.875rem', color: '#475569', fontWeight: 500 }}>Giá thuê hàng tháng</div>
+              <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#0f766e', margin: '4px 0 6px' }}>
+                {formatVND(room.price)}
+                <span style={{ fontSize: '0.95rem', fontWeight: 500, color: '#475569' }}>/tháng</span>
+              </div>
+              <div style={{ fontSize: '0.95rem', color: '#0f172a', fontWeight: 600, marginBottom: 16 }}>
+                Tiền cọc giữ phòng: {formatVND(depositAmount)}
+              </div>
+
+              {!isAvailable && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  title="Phòng hiện không nhận đặt mới"
+                  description={`Trạng thái hiện tại: ${statusLabel}. Vui lòng chọn phòng trống khác.`}
+                />
+              )}
+
+              <div style={{ display: 'grid', gap: 10 }}>
+                <Button
+                  type="primary"
+                  block
+                  size="large"
+                  className="public-btn-touch"
+                  disabled={!isAvailable}
+                  icon={<CreditCard size={17} aria-hidden="true" />}
+                  onClick={openDepositModal}
+                >
+                  Đặt cọc giữ phòng ngay
+                </Button>
+
+                <Button
+                  block
+                  size="large"
+                  className="public-btn-touch"
+                  disabled={!isAvailable}
+                  icon={<CalendarCheck size={17} aria-hidden="true" />}
+                  onClick={openViewingModal}
+                >
+                  Đặt lịch xem phòng
+                </Button>
+              </div>
+
+              <div
+                style={{
+                  marginTop: 18,
+                  paddingTop: 16,
+                  borderTop: '1px solid #e2e8f0',
+                  display: 'grid',
+                  gap: 10,
+                  fontSize: '0.875rem',
+                  color: '#334155',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ShieldCheck size={17} color="#0F766E" aria-hidden="true" />
+                  <span>Chủ nhà trực tiếp: <strong>{landlord.name || 'Chủ quản HomeSync'}</strong></span>
+                </div>
+                {landlord.phone && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Phone size={16} color="#0F766E" aria-hidden="true" />
+                    <span>Liên hệ: <strong>{landlord.phone}</strong></span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Clock size={16} color="#0F766E" aria-hidden="true" />
+                  <span>Tự động tạo tài khoản theo dõi &amp; ký hợp đồng online bằng SĐT.</span>
+                </div>
+              </div>
+            </aside>
 
             {/* Vị trí & Bản đồ */}
-            <section className="public-detail-section">
+            <section className="public-detail-section" style={{ marginTop: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
                 <h2 className="public-detail-section-title" style={{ margin: 0 }}>
                   <MapPin size={18} color="#0F766E" aria-hidden="true" />
@@ -661,104 +806,26 @@ const PublicRoomDetail = () => {
                   href={googleMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#0F766E', fontWeight: 600 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#0F766E', fontWeight: 600, fontSize: '0.875rem' }}
                 >
-                  <span>Mở trên Google Maps</span>
+                  <span>Mở Google Maps</span>
                   <ExternalLink size={15} aria-hidden="true" />
                 </a>
               </div>
 
-              {osmEmbedUrl ? (
-                <iframe
-                  title={`Bản đồ vị trí phòng ${room.roomNumber}`}
-                  src={osmEmbedUrl}
-                  className="public-map-frame"
-                  loading="lazy"
-                />
-              ) : (
-                <Alert
-                  type="info"
-                  showIcon
-                  title="Tọa độ GPS chưa được cập nhật"
-                  description={`Địa chỉ hiện tại: ${fullAddress || 'Chưa có địa chỉ chi tiết'}. Bạn vẫn có thể mở chỉ đường qua nút Google Maps bên trên.`}
-                />
+              <div
+                ref={mapContainerRef}
+                className="public-map-frame"
+                aria-label={`Bản đồ vị trí phòng ${room.roomNumber}`}
+              />
+
+              {!hasExactCoords && (
+                <div style={{ marginTop: 10, fontSize: '0.8125rem', color: '#64748b' }}>
+                  Vị trí ước lượng theo địa chỉ ({fullAddress || 'chưa có địa chỉ chi tiết'}). Nhấn &ldquo;Mở Google Maps&rdquo; để xem chỉ đường chính xác.
+                </div>
               )}
             </section>
           </div>
-
-          {/* Cột hành động đặt lịch & đặt cọc */}
-          <aside className="public-sticky-sidebar" aria-label="Đặt lịch và đặt cọc phòng">
-            <div style={{ fontSize: '0.875rem', color: '#475569', fontWeight: 500 }}>Giá thuê hàng tháng</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#0f766e', margin: '4px 0 6px' }}>
-              {formatVND(room.price)}
-              <span style={{ fontSize: '0.95rem', fontWeight: 500, color: '#475569' }}>/tháng</span>
-            </div>
-            <div style={{ fontSize: '0.95rem', color: '#0f172a', fontWeight: 600, marginBottom: 16 }}>
-              Tiền cọc giữ phòng: {formatVND(depositAmount)}
-            </div>
-
-            {!isAvailable && (
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 16 }}
-                title="Phòng hiện không nhận đặt mới"
-                description={`Trạng thái hiện tại: ${statusLabel}. Vui lòng chọn phòng trống khác.`}
-              />
-            )}
-
-            <div style={{ display: 'grid', gap: 10 }}>
-              <Button
-                type="primary"
-                block
-                size="large"
-                className="public-btn-touch"
-                disabled={!isAvailable}
-                icon={<CreditCard size={17} aria-hidden="true" />}
-                onClick={openDepositModal}
-              >
-                Đặt cọc giữ phòng ngay
-              </Button>
-
-              <Button
-                block
-                size="large"
-                className="public-btn-touch"
-                disabled={!isAvailable}
-                icon={<CalendarCheck size={17} aria-hidden="true" />}
-                onClick={openViewingModal}
-              >
-                Đặt lịch xem phòng
-              </Button>
-            </div>
-
-            <div
-              style={{
-                marginTop: 18,
-                paddingTop: 16,
-                borderTop: '1px solid #e2e8f0',
-                display: 'grid',
-                gap: 10,
-                fontSize: '0.875rem',
-                color: '#334155',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ShieldCheck size={17} color="#0F766E" aria-hidden="true" />
-                <span>Chủ nhà trực tiếp: <strong>{landlord.name || 'Chủ quản HomeSync'}</strong></span>
-              </div>
-              {landlord.phone && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Phone size={16} color="#0F766E" aria-hidden="true" />
-                  <span>Liên hệ: <strong>{landlord.phone}</strong></span>
-                </div>
-              )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Clock size={16} color="#0F766E" aria-hidden="true" />
-                <span>Tự động tạo tài khoản theo dõi &amp; ký hợp đồng online bằng SĐT.</span>
-              </div>
-            </div>
-          </aside>
         </div>
       </main>
 

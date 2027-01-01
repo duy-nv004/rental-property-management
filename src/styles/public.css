@@ -173,6 +173,50 @@
   gap: 10px;
 }
 
+.public-range-input,
+.public-range-input .ant-input {
+  cursor: pointer;
+}
+
+.public-range-popover {
+  width: min(290px, calc(100vw - 48px));
+  padding: 4px 6px;
+}
+
+.public-range-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 10px;
+}
+
+.public-range-reset-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #0f766e;
+  cursor: pointer;
+}
+
+.public-range-reset-btn:hover {
+  text-decoration: underline;
+}
+
+.public-range-popover-values {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #475569;
+  margin-top: 6px;
+}
+
 .public-filter-popover-section {
   margin-top: 12px;
   padding-top: 10px;
@@ -497,11 +541,18 @@
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   background: #f8fafc;
+  overflow: hidden;
+  position: relative;
+  z-index: 0;
+}
+
+.public-detail-sidebar-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .public-sticky-sidebar {
-  position: sticky;
-  top: 88px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
